@@ -10,8 +10,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-splint-graph = { path = "../splint-graph" }
-splint-js = { path = "../splint-js" }
+splint-graph = { path = "../splint-graph", version = "0.1.0" }
+splint-js = { path = "../splint-js", version = "0.1.0" }
 splint-types = { path = "../splint-types", version = "0.1.0" }
 splint-path = { path = "../splint-path", version = "0.1.0" }
 splint-diagnose = { path = "../splint-diagnose", version = "0.1.0" }
