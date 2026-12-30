@@ -156,10 +156,12 @@ function reel() {
       };
       const thumb = make('span', '', 'thumb');
       thumb.setAttribute('aria-hidden', 'true');
-      const html = i < 12 && s.resources > 0 ? session!.thumbnail(i, repaired) : null;
+      // Only a step that loads runs its scripts; a failing one stays a still picture.
+      const live = s.truth === 'Works';
+      const html = i < 12 && s.resources > 0 ? (live ? sealed(i, repaired) : session!.thumbnail(i, repaired)) : null;
       if (html) {
         const mini = make('iframe');
-        mini.setAttribute('sandbox', '');
+        mini.setAttribute('sandbox', live ? 'allow-scripts' : '');
         mini.tabIndex = -1;
         mini.title = '';
         mini.srcdoc = html;

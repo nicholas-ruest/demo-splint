@@ -1017,6 +1017,7 @@ dependencies = [
  "splint-session",
  "splint-types",
  "splint-verify",
+ "zip",
 ]
 
 [[package]]

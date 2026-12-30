@@ -25,3 +25,8 @@ splint-export = { path = "../splint-export", version = "0.1.0" }
 splint-receipt = { path = "../splint-receipt", version = "0.1.0" }
 splint-session = { path = "../splint-session", version = "0.1.0" }
 serde.workspace = true
+
+[dev-dependencies]
+zip.workspace = true
+splint-candidates = { path = "../splint-candidates" }
+splint-demand = { path = "../splint-demand" }
