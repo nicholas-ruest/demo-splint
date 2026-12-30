@@ -13,9 +13,9 @@
     <h1>Demo Splint</h1>
     <p id="bundle">Loading the sample demo…</p>
     <div class="tools">
-      <label class="button">Open a demo ZIP<input id="file" type="file" accept=".zip,application/zip"></label>
+      <label class="button">Open ZIP<input id="file" type="file" accept=".zip,application/zip"></label>
       <button id="sample" type="button">Reload sample</button>
-      <button id="export" type="button" class="primary" disabled>Export repaired ZIP</button>
+      <button id="export" type="button" class="primary" disabled>Export ZIP</button>
     </div>
   </header>
   <div id="notice" role="alert" hidden></div>
@@ -28,6 +28,7 @@
           <button id="repaired" type="button" aria-pressed="true">With repairs</button>
         </div>
       </div>
+      <div id="fault" hidden><p></p><button id="fix" type="button">Fix this step</button></div>
       <div class="screen">
         <iframe id="preview" title="Demo page preview, sealed from the network" sandbox="allow-scripts"></iframe>
         <p id="screen-empty" hidden></p>

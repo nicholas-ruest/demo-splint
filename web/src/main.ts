@@ -63,10 +63,10 @@ function open(bytes: Uint8Array, label: string) {
   session?.free();
   session = next;
   name = label;
-  step = 0;
   repaired = true;
   el('notice').hidden = true;
   view = read();
+  step = Math.max(0, view.after.findIndex((s) => s.truth !== 'Works'));
   resumable = localStorage.getItem(key());
   if (resumable && !resumable.includes('"Decided"')) resumable = null;
   if (resumable) {
@@ -120,7 +120,26 @@ function show(index: number) {
     if (i === step) b.setAttribute('aria-current', 'step');
     else b.removeAttribute('aria-current');
   });
-  el('reel').querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  // Scroll only the filmstrip; scrollIntoView would move the whole page on small screens.
+  const strip = el('reel');
+  const active = strip.querySelector<HTMLElement>('[aria-current]')?.parentElement;
+  if (active) strip.scrollLeft = active.offsetLeft - strip.offsetLeft - (strip.clientWidth - active.clientWidth) / 2;
+  fault(current);
+  panel();
+}
+
+function fault(current: Step) {
+  const box = el('fault');
+  box.hidden = current.truth === 'Works';
+  if (box.hidden) return;
+  box.dataset.truth = current.truth;
+  const findings = view.proposals.filter((p) => current.blockers.includes(p.finding.id));
+  const first = findings[0]?.finding;
+  const rest = current.blockers.length - 1;
+  box.querySelector('p')!.textContent = first
+    ? `${current.truth === 'Open' ? 'This step will not load yet.' : 'This step is broken.'} ${problem(first)}${rest > 0 ? ` And ${rest} more.` : ''}`
+    : `This step is broken. ${current.page} is not in the ZIP.`;
+  el('fix').hidden = !(repaired && current.truth === 'Open');
 }
 
 function reel() {
@@ -172,13 +191,27 @@ function decide(id: string, fix: Fix) {
   (el('ask').querySelector('button') ?? el('export')).focus();
 }
 
+function replayButton() {
+  const b = make('button', 'Replay the repaired demo', 'primary');
+  b.type = 'button';
+  b.onclick = () => {
+    repaired = true;
+    stop();
+    render();
+    play();
+    document.querySelector('.stage')!.scrollIntoView({ block: 'start' });
+  };
+  return b;
+}
+
 function panel() {
   const ask = el('ask');
   const done = el('done');
   const byId = new Map(view.proposals.map((p) => [p.finding.id, p]));
   const fine = view.after.filter((s) => s.truth === 'Works').length;
   const total = view.after.length;
-  const id = view.questions[0];
+  // Ask about the step on screen first.
+  const id = view.questions.find((q) => view.after[step]?.blockers.includes(q)) ?? view.questions[0];
   if (id) {
     const p = byId.get(id)!;
     const n = view.questions.length;
@@ -203,6 +236,7 @@ function panel() {
     ask.replaceChildren(
       make('h2', `All ${total} steps load offline`),
       make('p', `Replay the demo once to check it, then export.${removed ? ` ${removed} ${removed === 1 ? 'dependency was' : 'dependencies were'} removed, so check those features by hand.` : ''}`, 'problem'),
+      replayButton(),
     );
   } else {
     ask.replaceChildren(
@@ -210,17 +244,28 @@ function panel() {
       make('p', 'No choices are left that could fix them. Undo a choice, or add the missing files to the ZIP and open it again. You can still export; the receipt lists what is broken.', 'problem'),
     );
   }
-  const rows: HTMLElement[] = [];
-  for (const p of view.proposals) {
-    const chosen = view.decided[p.finding.id] ?? p.automatic;
-    if (!chosen) continue;
+  const applied = view.proposals.flatMap((p) => {
+    const mine = view.decided[p.finding.id];
+    const chosen = mine ?? p.automatic;
+    if (!chosen) return [];
     const row = make('li');
-    row.append(make('strong', choice(chosen).label), make('span', `${p.finding.file}: ${p.finding.raw}`), make('em', view.decided[p.finding.id] ? 'your choice' : 'automatic'));
-    rows.push(row);
-  }
-  const list = make('ul');
-  list.append(...rows);
-  const extra: HTMLElement[] = rows.length ? [make('h3', `Repairs applied (${rows.length})`), list] : [];
+    const label = chosen.action === 'remove' ? 'Removed' : chosen.action === 'keep' ? 'Left broken' : choice(chosen).label;
+    row.append(make('strong', label), make('span', `${p.finding.file}: ${p.finding.raw}`));
+    return [{ mine: Boolean(mine), row }];
+  });
+  const group = (title: string, rows: HTMLElement[], openByDefault: boolean) => {
+    const box = make('details');
+    box.open = openByDefault;
+    const list = make('ul');
+    list.append(...rows);
+    box.append(make('summary', `${title} (${rows.length})`), list);
+    return box;
+  };
+  const yours = applied.filter((a) => a.mine).map((a) => a.row);
+  const automatic = applied.filter((a) => !a.mine).map((a) => a.row);
+  const extra: HTMLElement[] = [];
+  if (yours.length) extra.push(group('Your choices', yours, true));
+  if (automatic.length) extra.push(group('Fixed automatically', automatic, false));
   if (view.skippable) extra.push(make('p', `${view.skippable} unresolved ${view.skippable === 1 ? 'reference cannot' : 'references cannot'} change whether any step loads, so you are not asked about ${view.skippable === 1 ? 'it' : 'them'}.`, 'aside'));
   for (const issue of view.issues) extra.push(make('p', `Not checked: ${issue.file}: ${issue.message}`, 'aside'));
   done.replaceChildren(...extra);
@@ -235,7 +280,6 @@ function render() {
   el('as-received').setAttribute('aria-pressed', String(!repaired));
   el('repaired').setAttribute('aria-pressed', String(repaired));
   reel();
-  panel();
   show(step);
 }
 
@@ -288,6 +332,11 @@ async function main() {
     stop();
     repaired = true;
     render();
+  };
+  el('fix').onclick = () => {
+    const option = el('ask').querySelector<HTMLElement>('button');
+    option?.scrollIntoView({ block: 'center' });
+    option?.focus({ preventScroll: true });
   };
   el('prev').onclick = () => (stop(), show(step - 1));
   el('next').onclick = () => (stop(), show(step + 1));
