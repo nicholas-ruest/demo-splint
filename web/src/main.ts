@@ -137,7 +137,7 @@ function reel() {
       };
       const thumb = make('span', '', 'thumb');
       thumb.setAttribute('aria-hidden', 'true');
-      const html = i < 12 ? sealed(i, repaired) : null;
+      const html = i < 12 && s.resources > 0 ? session!.thumbnail(i, repaired) : null;
       if (html) {
         const mini = make('iframe');
         mini.setAttribute('sandbox', '');

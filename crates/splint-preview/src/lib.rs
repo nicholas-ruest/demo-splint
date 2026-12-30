@@ -46,10 +46,15 @@ fn inlined(bundle: &Bundle, graph: &Graph, edges: Option<&Vec<Edge>>, depth: u8)
         .flatten()
         // Only references that really load offline are inlined, so an unrepaired page
         // previews as broken as it is.
-        .filter(|e| e.reference.kind != RefKind::Navigation && classify(bundle, e).is_none())
-        .filter_map(|e| match &e.target {
-            Target::Local { path, .. } => Some((e.reference.raw.clone(), Some(data_url(bundle, graph, path, depth)?))),
-            _ => None,
+        .filter(|e| e.reference.kind != RefKind::Navigation)
+        .filter_map(|e| {
+            let loaded = match (&e.target, classify(bundle, e)) {
+                (Target::Local { path, .. }, None) => data_url(bundle, graph, path, depth),
+                (Target::Inline, None) => return None,
+                // A broken reference loads nothing, without even trying the network.
+                _ => Some("data:,".to_owned()),
+            };
+            Some((e.reference.raw.clone(), Some(loaded?)))
         })
         .collect()
 }
@@ -88,6 +93,11 @@ pub fn seal(bundle: &Bundle, graph: &Graph, page: &BundlePath) -> Result<String,
         return Err("page is too large to preview".into());
     }
     Ok(sealed)
+}
+
+/// A script-free copy of a sealed page.
+pub fn still(sealed: &str) -> Result<String, String> {
+    splint_html::strip_scripts(sealed)
 }
 
 fn changes_key(graph: &Graph, page: &BundlePath, script: &BundlePath) -> Option<String> {

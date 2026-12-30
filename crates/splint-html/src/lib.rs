@@ -108,6 +108,21 @@ pub fn rewrite(html: &str, changes: &BTreeMap<String, Option<String>>) -> Result
     .map_err(|e| e.to_string())
 }
 
+/// Static copy for thumbnails, which are never allowed to run code.
+pub fn strip_scripts(html: &str) -> Result<String, String> {
+    rewrite_str(
+        html,
+        RewriteStrSettings {
+            element_content_handlers: vec![element!("script", |el| {
+                el.remove();
+                Ok(())
+            })],
+            ..RewriteStrSettings::default()
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

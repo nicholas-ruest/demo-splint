@@ -126,6 +126,11 @@ impl Workspace {
         splint_preview::seal(&r.bundle, &r.graph, &page)
     }
 
+    /// The same sealed page without scripts.
+    pub fn thumbnail(&self, step: usize, repaired: bool) -> Result<String, String> {
+        splint_preview::still(&self.preview(step, repaired)?)
+    }
+
     /// Finding ids whose dependency the current repair deletes.
     fn removed(&self) -> Vec<String> {
         let choices = self.ledger.choices();
