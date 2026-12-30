@@ -1,0 +1,6 @@
+{"steps":[
+ {"title":"Arrive at the quay","page":"index.html"},
+ {"title":"Assign a berth","page":"pages/berths.html"},
+ {"title":"Read the tide window","page":"pages/forecast.html"},
+ {"title":"Hand over to the night crew","page":"pages/handover.html"}
+]}

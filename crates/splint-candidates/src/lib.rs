@@ -23,7 +23,7 @@ pub struct Proposal {
 }
 
 fn point(finding: &Finding, to: &BundlePath) -> Fix {
-    Fix::Point { target: relative(&finding.file, to) }
+    Fix::Point { target: relative(&finding.base, to) }
 }
 
 fn stem(name: &str) -> String {
@@ -40,7 +40,7 @@ fn wanted_name(raw: &str) -> String {
 pub fn propose(bundle: &Bundle, finding: &Finding) -> Proposal {
     let name = wanted_name(&finding.raw);
     let ext = name.rsplit_once('.').map(|x| x.1.to_ascii_lowercase()).unwrap_or_default();
-    let local = match resolve(&finding.file, &finding.raw) {
+    let local = match resolve(&finding.base, &finding.raw) {
         Target::Local { path, .. } => Some(path),
         _ => None,
     };
@@ -82,7 +82,15 @@ mod tests {
     use super::*;
     fn finding(file: &str, raw: &str, defect: Defect) -> Finding {
         let file = BundlePath::new(file).unwrap();
-        Finding { id: splint_diagnose::finding_id(&file, raw), file, raw: raw.into(), kind: RefKind::Script, group: None, defect }
+        Finding { id: splint_diagnose::finding_id(&file, raw), base: file.clone(), file, raw: raw.into(), kind: RefKind::Script, group: None, defect }
+    }
+    #[test]
+    fn script_fetch_repair_is_relative_to_the_page() {
+        let mut b = Bundle::default();
+        b.files.insert(BundlePath::new("data/Rooms.json").unwrap(), vec![]);
+        let mut f = finding("js/app.js", "data/rooms.json", Defect::CaseMismatch);
+        f.base = BundlePath::new("index.html").unwrap();
+        assert_eq!(propose(&b, &f).automatic, Some(Fix::Point { target: "data/Rooms.json".into() }));
     }
     #[test]
     fn unique_exact_is_automatic_and_similar_is_not() {

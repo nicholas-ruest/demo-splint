@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug)]
 pub struct Edge {
     pub from: BundlePath,
+    pub base: BundlePath,
     pub reference: RawRef,
     pub target: Target,
 }
@@ -85,8 +86,9 @@ pub fn build(bundle: &Bundle) -> Graph {
             let es = refs
                 .into_iter()
                 .map(|reference| {
-                    let target = resolve(&base_for(&file, &reference, &pages), &reference.raw);
-                    Edge { from: file.clone(), reference, target }
+                    let base = base_for(&file, &reference, &pages);
+                    let target = resolve(&base, &reference.raw);
+                    Edge { from: file.clone(), base, reference, target }
                 })
                 .collect();
             (file, es)

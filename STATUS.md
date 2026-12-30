@@ -1,5 +1,5 @@
 # Slot 2 — Demo Splint (live status)
-Started 2026-12-29 (Toronto). State: IMPLEMENTING.
-Outcome: a solutions engineer repairs a broken offline customer demo bundle by replaying its guided path.
-Preflight evidence: ledger has 16 successes, none bundle repair; Farsight arXiv:2612.38503 v1 2026-12-23 (verified by fetch subagent; its code repo SHA/license NOT verified); disk 14Gi free.
-Known risk: no natural 3x ruvnet integrations identified -> publication gate likely fails; will not be faked.
+State: IMPLEMENTING (resumed). Public repo: https://github.com/nicholas-ruest/demo-splint-dream-machine-20261229 (mirrored from source/).
+Done: 21-crate Rust workspace, 23 unit tests passing at last run, held-out ablation 34.5% fewer repair questions, 0 verdict mismatches (synthetic).
+Now: fetch resolution-base fix, demo-player UI, browser verification, CI, Pages.
+Known shortfall: ruvnet integrations 0 of 3 and enterprise integrations are build-time crates; publication gate will not be claimed.

@@ -9,6 +9,8 @@ use splint_types::{Bundle, BundlePath};
 use splint_verify::{replay, StepResult};
 use std::collections::BTreeSet;
 
+pub mod sample;
+
 pub struct Workspace {
     source: Bundle,
     source_sha: String,
@@ -34,6 +36,7 @@ pub struct View {
     pub automatic: usize,
     pub decided: std::collections::BTreeMap<String, Fix>,
     pub issues: Vec<ScanIssue>,
+    pub removed: Vec<String>,
 }
 
 struct Repaired {
@@ -95,6 +98,7 @@ impl Workspace {
             questions,
             decided: self.ledger.choices(),
             issues: self.graph.issues.clone(),
+            removed: self.removed(),
         })
     }
 
@@ -119,6 +123,16 @@ impl Workspace {
         splint_preview::seal(&r.bundle, &r.graph, &page)
     }
 
+    /// Finding ids whose dependency the current repair deletes.
+    fn removed(&self) -> Vec<String> {
+        let choices = self.ledger.choices();
+        self.proposals
+            .iter()
+            .filter(|p| choices.get(&p.finding.id).or(p.automatic.as_ref()) == Some(&Fix::Remove))
+            .map(|p| p.finding.id.clone())
+            .collect()
+    }
+
     /// Repaired archive plus its receipt. Allowed with broken steps; the receipt says which.
     pub fn export(&self) -> Result<(Vec<u8>, String), String> {
         let r = self.repaired()?;
@@ -138,6 +152,7 @@ impl Workspace {
             journey_origin: &self.journey.origin,
             steps: &r.after,
             changed_files,
+            removed_dependencies: self.removed(),
             method: "static replay with demand-driven repair questions",
             not_checked: splint_receipt::NOT_CHECKED,
         })?;

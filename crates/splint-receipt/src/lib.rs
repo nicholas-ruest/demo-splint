@@ -12,6 +12,8 @@ pub struct Receipt<'a> {
     pub journey_origin: &'a str,
     pub steps: &'a [StepResult],
     pub changed_files: Vec<String>,
+    /// Dependencies deleted rather than restored. A step can load and still lack these features.
+    pub removed_dependencies: Vec<String>,
     pub method: &'static str,
     pub not_checked: &'static [&'static str],
 }

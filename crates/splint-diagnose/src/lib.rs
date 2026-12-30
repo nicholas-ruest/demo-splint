@@ -20,6 +20,8 @@ pub struct Finding {
     /// Stable identity: the source file plus the reference text.
     pub id: String,
     pub file: BundlePath,
+    /// Document the reference resolves against; differs from `file` for script fetches.
+    pub base: BundlePath,
     pub raw: String,
     pub kind: RefKind,
     pub group: Option<u32>,
@@ -60,7 +62,7 @@ pub fn diagnose(bundle: &Bundle, graph: &Graph) -> Vec<Finding> {
             let id = finding_id(&edge.from, &edge.reference.raw);
             if out.iter().all(|f| f.id != id) {
                 let r = &edge.reference;
-                out.push(Finding { id, file: edge.from.clone(), raw: r.raw.clone(), kind: r.kind, group: r.group, defect });
+                out.push(Finding { id, file: edge.from.clone(), base: edge.base.clone(), raw: r.raw.clone(), kind: r.kind, group: r.group, defect });
             }
         }
     }

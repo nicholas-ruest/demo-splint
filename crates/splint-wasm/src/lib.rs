@@ -15,6 +15,10 @@ impl Session {
     pub fn new(zip: &[u8]) -> Result<Session, JsError> {
         Workspace::import(zip).map(Session).map_err(js)
     }
+    /// The built-in synthetic broken demo, as a ZIP.
+    pub fn sample_zip() -> Result<Vec<u8>, JsError> {
+        splint_app::sample::zip().map_err(js)
+    }
     pub fn view(&self) -> Result<String, JsError> {
         serde_json::to_string(&self.0.view().map_err(js)?).map_err(js)
     }
