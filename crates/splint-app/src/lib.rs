@@ -63,7 +63,7 @@ impl Workspace {
 
     fn repaired(&self) -> Result<Repaired, String> {
         let choices = self.ledger.choices();
-        let changes = splint_patch::changes(&self.proposals, &choices);
+        let changes = splint_patch::changes(&self.source, &self.proposals, &choices);
         let bundle = splint_patch::apply(&self.source, &changes)?;
         let graph = splint_graph::build(&bundle);
         let undecided: BTreeSet<String> = self

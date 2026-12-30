@@ -78,6 +78,8 @@ pub enum RefKind {
     Font,
     Media,
     Data,
+    /// ES modules and workers: browsers refuse them for pages opened from a folder.
+    Module,
     Navigation,
     Hint,
 }

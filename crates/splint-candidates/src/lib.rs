@@ -9,6 +9,8 @@ use splint_types::{Bundle, BundlePath, RefKind};
 pub enum Fix {
     /// Point the reference at an existing bundle file.
     Point { target: String },
+    /// Build an existing file into the reference, so it also works from a folder.
+    Embed { file: String },
     /// Delete the dependency (analytics, preconnect, optional widgets).
     Remove,
     /// Leave the reference as it is and accept the failure.
@@ -23,7 +25,14 @@ pub struct Proposal {
 }
 
 fn point(finding: &Finding, to: &BundlePath) -> Fix {
-    Fix::Point { target: relative(&finding.base, to) }
+    match finding.kind {
+        RefKind::Data => Fix::Embed { file: to.as_str().to_owned() },
+        _ => {
+            // `sprite.svg#icon` must keep its fragment.
+            let suffix = finding.raw.find(['?', '#']).map_or("", |at| &finding.raw[at..]);
+            Fix::Point { target: format!("{}{suffix}", relative(&finding.base, to)) }
+        }
+    }
 }
 
 fn stem(name: &str) -> String {
@@ -45,7 +54,7 @@ pub fn propose(bundle: &Bundle, finding: &Finding) -> Proposal {
         _ => None,
     };
     let exact: Vec<&BundlePath> = match (finding.defect, &local) {
-        (Defect::RootedPath | Defect::Backslash, Some(p)) => vec![p],
+        (Defect::RootedPath | Defect::Backslash | Defect::NeedsServer, Some(p)) => vec![p],
         (Defect::CaseMismatch, Some(p)) => {
             bundle.files.keys().filter(|k| k.as_str().eq_ignore_ascii_case(p.as_str())).collect()
         }
@@ -65,7 +74,12 @@ pub fn propose(bundle: &Bundle, finding: &Finding) -> Proposal {
             .collect();
     }
     near.truncate(5);
+    // Modules and workers are refused from a folder wherever they point.
+    if finding.kind == RefKind::Module {
+        near.clear();
+    }
     let mut options: Vec<Fix> = near.iter().map(|p| point(finding, p)).collect();
+    let exact = if finding.kind == RefKind::Module { Vec::new() } else { exact };
     let automatic = match (exact.as_slice(), finding.defect) {
         ([one], _) => Some(point(finding, one)),
         // Connection hints never carry content.
@@ -90,7 +104,8 @@ mod tests {
         b.files.insert(BundlePath::new("data/Rooms.json").unwrap(), vec![]);
         let mut f = finding("js/app.js", "data/rooms.json", Defect::CaseMismatch);
         f.base = BundlePath::new("index.html").unwrap();
-        assert_eq!(propose(&b, &f).automatic, Some(Fix::Point { target: "data/Rooms.json".into() }));
+        f.kind = RefKind::Data;
+        assert_eq!(propose(&b, &f).automatic, Some(Fix::Embed { file: "data/Rooms.json".into() }));
     }
     #[test]
     fn unique_exact_is_automatic_and_similar_is_not() {

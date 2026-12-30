@@ -1,6 +1,6 @@
 import './style.css';
 import init, { Session } from './wasm/splint_wasm';
-import { choice, problem, state } from './copy';
+import { choice, label, problem } from './copy';
 import type { Fix, Step, View } from './types';
 
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -67,7 +67,11 @@ function open(bytes: Uint8Array, label: string) {
   el('notice').hidden = true;
   view = read();
   step = Math.max(0, view.after.findIndex((s) => s.truth !== 'Works'));
-  resumable = localStorage.getItem(key());
+  try {
+    resumable = localStorage.getItem(key());
+  } catch {
+    resumable = null;
+  }
   if (resumable && !resumable.includes('"Decided"')) resumable = null;
   if (resumable) {
     notice('You made repair choices on this demo earlier.', {
@@ -99,6 +103,14 @@ function sealed(index: number, after: boolean): string | null {
   }
 }
 
+function still(index: number): string | null {
+  try {
+    return session!.thumbnail(index, repaired);
+  } catch {
+    return null;
+  }
+}
+
 function show(index: number) {
   step = Math.max(0, Math.min(index, view.after.length - 1));
   const list = repaired ? view.after : view.before;
@@ -107,11 +119,11 @@ function show(index: number) {
   const html = sealed(step, repaired);
   const empty = el('screen-empty');
   empty.hidden = html !== null;
-  empty.textContent = `${current.page} is not in this ZIP, so there is nothing to show for this step.`;
+  empty.textContent = current.resources ? `${current.page} is too large to preview here.` : `${current.page} is not in this ZIP, so there is nothing to show for this step.`;
   frame.hidden = html === null;
   frame.srcdoc = html ?? '';
   const verdict = el('verdict');
-  verdict.textContent = `${state[current.truth]} · ${current.page}`;
+  verdict.textContent = `${label(current)} · ${current.page}`;
   verdict.dataset.truth = current.truth;
   document.querySelector('.screen')!.setAttribute('data-truth', current.truth);
   el<HTMLButtonElement>('prev').disabled = step === 0;
@@ -158,7 +170,7 @@ function reel() {
       thumb.setAttribute('aria-hidden', 'true');
       // Only a step that loads runs its scripts; a failing one stays a still picture.
       const live = s.truth === 'Works';
-      const html = i < 12 && s.resources > 0 ? (live ? sealed(i, repaired) : session!.thumbnail(i, repaired)) : null;
+      const html = i < 12 && s.resources > 0 ? (live ? sealed(i, repaired) : still(i)) : null;
       if (html) {
         const mini = make('iframe');
         mini.setAttribute('sandbox', live ? 'allow-scripts' : '');
@@ -167,7 +179,7 @@ function reel() {
         mini.srcdoc = html;
         thumb.append(mini);
       }
-      button.append(thumb, make('span', `${i + 1}. ${s.title}`, 'name'), make('span', state[s.truth], 'state'));
+      button.append(thumb, make('span', `${i + 1}. ${s.title}`, 'name'), make('span', label(s), 'state'));
       item.append(button);
       return item;
     }),

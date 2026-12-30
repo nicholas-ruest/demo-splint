@@ -1146,6 +1146,7 @@ dependencies = [
 name = "splint-patch"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "splint-candidates",
  "splint-css",
  "splint-decisions",

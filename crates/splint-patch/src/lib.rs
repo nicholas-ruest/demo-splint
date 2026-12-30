@@ -1,4 +1,5 @@
 //! Apply accepted repairs to a copy. Invariant: the source bundle is never mutated.
+use base64::{engine::general_purpose::STANDARD, Engine};
 use splint_candidates::{Fix, Proposal};
 use splint_types::{Bundle, BundlePath};
 use std::collections::BTreeMap;
@@ -6,11 +7,15 @@ use std::collections::BTreeMap;
 pub type Changes = BTreeMap<BundlePath, BTreeMap<String, Option<String>>>;
 
 /// Human choices override automatic repairs; `Keep` changes nothing.
-pub fn changes(proposals: &[Proposal], choices: &BTreeMap<String, Fix>) -> Changes {
+pub fn changes(source: &Bundle, proposals: &[Proposal], choices: &BTreeMap<String, Fix>) -> Changes {
     let mut out = Changes::new();
     for p in proposals {
         let new = match choices.get(&p.finding.id).or(p.automatic.as_ref()) {
             Some(Fix::Point { target }) => Some(target.clone()),
+            Some(Fix::Embed { file }) => match embed(source, file) {
+                Some(url) => Some(url),
+                None => continue,
+            },
             Some(Fix::Remove) => None,
             Some(Fix::Keep) | None => continue,
         };
@@ -19,18 +24,10 @@ pub fn changes(proposals: &[Proposal], choices: &BTreeMap<String, Fix>) -> Chang
     out
 }
 
-fn inline_blocks(html: String, changes: &BTreeMap<String, Option<String>>) -> String {
-    let Ok(scan) = splint_html::scan(&html) else { return html };
-    let mut out = html;
-    for css in scan.inline_css {
-        out = out.replacen(&css, &splint_css::rewrite(&css, changes), 1);
-    }
-    for js in scan.inline_js {
-        if let Ok(new) = splint_js::rewrite(&js, changes) {
-            out = out.replacen(&js, &new, 1);
-        }
-    }
-    out
+fn embed(source: &Bundle, file: &str) -> Option<String> {
+    let path = BundlePath::new(file).ok()?;
+    let mime = if path.extension() == "json" { "application/json" } else { "text/plain" };
+    Some(format!("data:{mime};base64,{}", STANDARD.encode(source.files.get(&path)?)))
 }
 
 /// Returns the repaired copy, or the first file that could not be rewritten.
@@ -42,7 +39,10 @@ pub fn apply(source: &Bundle, changes: &Changes) -> Result<Bundle, String> {
         let new = match file.extension().as_str() {
             "css" => splint_css::rewrite(text, map),
             "js" | "mjs" => splint_js::rewrite(text, map).map_err(fail)?,
-            _ => inline_blocks(splint_html::rewrite(text, map).map_err(fail)?, map),
+            _ => splint_html::rewrite(text, map, &|c| splint_css::rewrite(c, map), &|j| {
+                splint_js::rewrite(j, map).unwrap_or_else(|_| j.to_owned())
+            })
+            .map_err(fail)?,
         };
         out.files.insert(file.clone(), new.into_bytes());
     }

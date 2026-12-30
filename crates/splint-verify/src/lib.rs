@@ -15,6 +15,8 @@ pub struct StepResult {
     /// Finding ids that currently stand between this step and working.
     pub blockers: Vec<String>,
     pub resources: usize,
+    /// Files in this step that could not be checked; a working verdict does not cover them.
+    pub unchecked: Vec<String>,
 }
 
 /// Build one step's requirement. `open` names findings still awaiting a decision.
@@ -67,7 +69,14 @@ pub fn replay(bundle: &Bundle, graph: &Graph, journey: &Journey, open: &BTreeSet
         if truth == Truth::Works {
             blockers.clear();
         }
-        steps.push(StepResult { title: s.title.clone(), page: s.page.clone(), truth, blockers, resources });
+        let closure = BundlePath::new(&s.page).map(|p| graph.closure(&p)).unwrap_or_default();
+        let unchecked = graph
+            .issues
+            .iter()
+            .filter(|i| closure.iter().any(|f| f.as_str() == i.file))
+            .map(|i| i.file.clone())
+            .collect();
+        steps.push(StepResult { title: s.title.clone(), page: s.page.clone(), truth, blockers, resources, unchecked });
         reqs.push(req);
     }
     (steps, reqs)

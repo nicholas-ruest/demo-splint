@@ -13,6 +13,8 @@ pub enum Defect {
     RemoteOnline,
     Loopback,
     Unresolvable,
+    /// Present, but browsers block it for a page opened from a folder.
+    NeedsServer,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -45,6 +47,8 @@ pub fn classify(bundle: &Bundle, edge: &Edge) -> Option<Defect> {
             if !bundle.files.contains_key(path) {
                 let cased = bundle.files.keys().any(|k| k.as_str().eq_ignore_ascii_case(path.as_str()));
                 Some(if cased { Defect::CaseMismatch } else { Defect::Missing })
+            } else if matches!(edge.reference.kind, RefKind::Data | RefKind::Module) {
+                Some(Defect::NeedsServer)
             } else if *rooted {
                 Some(Defect::RootedPath)
             } else {
@@ -57,10 +61,11 @@ pub fn classify(bundle: &Bundle, edge: &Edge) -> Option<Defect> {
 /// One finding per distinct (file, reference text).
 pub fn diagnose(bundle: &Bundle, graph: &Graph) -> Vec<Finding> {
     let mut out: Vec<Finding> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
     for edge in graph.edges.values().flatten() {
         if let Some(defect) = classify(bundle, edge) {
             let id = finding_id(&edge.from, &edge.reference.raw);
-            if out.iter().all(|f| f.id != id) {
+            if seen.insert(id.clone()) {
                 let r = &edge.reference;
                 out.push(Finding { id, file: edge.from.clone(), base: edge.base.clone(), raw: r.raw.clone(), kind: r.kind, group: r.group, defect });
             }

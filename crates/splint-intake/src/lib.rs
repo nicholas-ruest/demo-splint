@@ -34,6 +34,13 @@ pub enum IntakeError {
     Empty,
 }
 
+/// Entry count stated by the end-of-central-directory record.
+fn declared_entries(bytes: &[u8]) -> Option<usize> {
+    let at = bytes.windows(4).rposition(|w| w == b"PK\x05\x06")?;
+    let n = bytes.get(at + 10..at + 12)?;
+    Some(u16::from_le_bytes([n[0], n[1]]) as usize)
+}
+
 /// Read an archive into a bundle, stripping one shared top-level folder.
 pub fn read_zip(bytes: &[u8], limits: Limits) -> Result<Bundle, IntakeError> {
     if bytes.len() > limits.archive_bytes {
@@ -42,6 +49,9 @@ pub fn read_zip(bytes: &[u8], limits: Limits) -> Result<Bundle, IntakeError> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| IntakeError::NotZip)?;
     if zip.len() > limits.files {
         return Err(IntakeError::TooManyFiles);
+    }
+    if declared_entries(bytes).is_some_and(|n| n != zip.len()) {
+        return Err(IntakeError::Duplicate("two entries share one name".into()));
     }
     let mut entries = Vec::new();
     let mut total = 0u64;

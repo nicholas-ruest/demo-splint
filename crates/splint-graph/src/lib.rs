@@ -58,8 +58,12 @@ pub fn build(bundle: &Bundle) -> Graph {
                     let mut refs = scan.refs;
                     refs.extend(scan.inline_css.iter().flat_map(|c| splint_css::scan(c)));
                     for js in &scan.inline_js {
-                        // Non-JavaScript script blocks (JSON, templates) are expected to fail.
-                        refs.extend(splint_js::scan(js).unwrap_or_default());
+                        // JSON and template blocks are data, not code.
+                        match splint_js::scan(js) {
+                            Ok(found) => refs.extend(found),
+                            Err(_) if js.trim_start().starts_with(['{', '[', '<']) => {}
+                            Err(e) => issues.push(issue(format!("inline script did not parse: {e}"))),
+                        }
                     }
                     refs
                 }

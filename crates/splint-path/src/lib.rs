@@ -16,7 +16,8 @@ pub enum Target {
 const BASE: &str = "https://bundle.invalid/";
 
 pub fn resolve(from: &BundlePath, raw: &str) -> Target {
-    let raw = raw.trim();
+    let decoded = raw.trim().replace("&amp;", "&");
+    let raw = decoded.as_str();
     if raw.is_empty() || raw.starts_with('#') {
         return Target::Inline;
     }

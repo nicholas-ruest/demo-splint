@@ -2,7 +2,7 @@
 use splint_types::{RawRef, RefKind};
 use std::collections::BTreeMap;
 use swc_common::{input::StringInput, BytePos, Spanned};
-use swc_ecma_ast::{CallExpr, Callee, EsVersion, ExportAll, Expr, ImportDecl, Lit, NamedExport, NewExpr, Str};
+use swc_ecma_ast::{CallExpr, Callee, EsVersion, ExportAll, Expr, ImportDecl, Lit, NamedExport, NewExpr, Str, Tpl};
 use swc_ecma_parser::{lexer::Lexer, EsSyntax, Parser, Syntax};
 use swc_ecma_visit::{Visit, VisitWith};
 
@@ -20,30 +20,46 @@ impl Finder {
         let raw = s.value.to_string_lossy().into_owned();
         self.0.push(Hit { start: span.lo.0 as usize - 1, end: span.hi.0 as usize - 1, r: RawRef { raw, kind, group: None } });
     }
+    /// A template literal without substitutions is a constant.
+    fn template(&mut self, t: &Tpl, kind: RefKind) {
+        if let ([], [only]) = (t.exprs.as_slice(), t.quasis.as_slice()) {
+            let span = t.span();
+            let raw = only.raw.to_string();
+            self.0.push(Hit { start: span.lo.0 as usize - 1, end: span.hi.0 as usize - 1, r: RawRef { raw, kind, group: None } });
+        }
+    }
     fn first_string(&mut self, args: &[swc_ecma_ast::ExprOrSpread], index: usize, kind: RefKind) {
-        if let Some(Expr::Lit(Lit::Str(s))) = args.get(index).map(|a| &*a.expr) {
-            self.push(s, kind);
+        match args.get(index).map(|a| &*a.expr) {
+            Some(Expr::Lit(Lit::Str(s))) => self.push(s, kind),
+            Some(Expr::Tpl(t)) => self.template(t, kind),
+            _ => {}
         }
     }
 }
 
 impl Visit for Finder {
     fn visit_import_decl(&mut self, n: &ImportDecl) {
-        self.push(&n.src, RefKind::Script);
+        self.push(&n.src, RefKind::Module);
     }
     fn visit_export_all(&mut self, n: &ExportAll) {
-        self.push(&n.src, RefKind::Script);
+        self.push(&n.src, RefKind::Module);
     }
     fn visit_named_export(&mut self, n: &NamedExport) {
         if let Some(src) = &n.src {
-            self.push(src, RefKind::Script);
+            self.push(src, RefKind::Module);
         }
     }
     fn visit_call_expr(&mut self, n: &CallExpr) {
         match &n.callee {
-            Callee::Import(_) => self.first_string(&n.args, 0, RefKind::Script),
+            Callee::Import(_) => self.first_string(&n.args, 0, RefKind::Module),
             Callee::Expr(e) => match &**e {
                 Expr::Ident(i) if &*i.sym == "fetch" => self.first_string(&n.args, 0, RefKind::Data),
+                Expr::Member(m)
+                    if m.prop.as_ident().is_some_and(|p| &*p.sym == "fetch")
+                        && m.obj.as_ident().is_some_and(|o| matches!(&*o.sym, "window" | "self" | "globalThis")) =>
+                {
+                    self.first_string(&n.args, 0, RefKind::Data);
+                }
                 // XMLHttpRequest#open(method, url)
                 Expr::Member(m) if m.prop.as_ident().is_some_and(|p| &*p.sym == "open") && n.args.len() >= 2 => {
                     if let Some(Expr::Lit(Lit::Str(method))) = n.args.first().map(|a| &*a.expr) {
@@ -61,7 +77,7 @@ impl Visit for Finder {
     fn visit_new_expr(&mut self, n: &NewExpr) {
         if let (Expr::Ident(i), Some(args)) = (&*n.callee, &n.args) {
             if &*i.sym == "Worker" {
-                self.first_string(args, 0, RefKind::Script);
+                self.first_string(args, 0, RefKind::Module);
             }
         }
         n.visit_children_with(self);
@@ -69,6 +85,9 @@ impl Visit for Finder {
 }
 
 fn hits(js: &str) -> Result<Vec<Hit>, String> {
+    if too_deep(js) {
+        return Err("nested too deeply to check".into());
+    }
     // Byte positions are 1-based so that 0 stays SWC's dummy position.
     let end = BytePos(u32::try_from(js.len() + 1).map_err(|_| "script too large")?);
     let lexer = Lexer::new(Syntax::Es(EsSyntax::default()), EsVersion::latest(), StringInput::new(js, BytePos(1), end), None);
@@ -78,6 +97,19 @@ fn hits(js: &str) -> Result<Vec<Hit>, String> {
     program.visit_with(&mut finder);
     finder.0.sort_by_key(|h| h.start);
     Ok(finder.0)
+}
+
+/// SWC recurses per nesting level, so refuse input that could exhaust the stack.
+fn too_deep(js: &str) -> bool {
+    let mut depth = 0usize;
+    js.bytes().any(|b| {
+        match b {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth > 400
+    })
 }
 
 /// `Err` means the script does not parse; callers surface it instead of guessing.
@@ -111,5 +143,7 @@ mod tests {
         let out = rewrite("const é = fetch(\"X.json\")", &BTreeMap::from([("X.json".into(), Some("x.json".into()))])).unwrap();
         assert_eq!(out, "const é = fetch('x.json')");
         assert!(scan("function (").is_err());
+        assert!(scan(&"[".repeat(200_000)).is_err());
+        assert_eq!(scan("window.fetch(`a.json`)").unwrap()[0].raw, "a.json");
     }
 }

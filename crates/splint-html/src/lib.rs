@@ -12,25 +12,40 @@ pub struct HtmlScan {
     pub inline_js: Vec<String>,
 }
 
-fn attr_kind(tag: &str, rel: &str) -> Option<(&'static str, RefKind)> {
-    Some(match tag {
-        "script" => ("src", RefKind::Script),
-        "img" => ("src", RefKind::Image),
-        "a" => ("href", RefKind::Navigation),
-        "iframe" => ("src", RefKind::Navigation),
-        "video" | "audio" | "source" => ("src", RefKind::Media),
-        "link" if rel.contains("stylesheet") => ("href", RefKind::Style),
-        "link" if rel.contains("preconnect") || rel.contains("prefetch") || rel.contains("icon") => ("href", RefKind::Hint),
-        _ => return None,
-    })
+fn attrs(tag: &str, rel: &str, kind_attr: &str) -> Vec<(&'static str, RefKind)> {
+    let module = kind_attr.eq_ignore_ascii_case("module");
+    match tag {
+        "script" => vec![("src", if module { RefKind::Module } else { RefKind::Script })],
+        "img" => vec![("src", RefKind::Image)],
+        "input" if kind_attr.eq_ignore_ascii_case("image") => vec![("src", RefKind::Image)],
+        "a" => vec![("href", RefKind::Navigation)],
+        "iframe" | "embed" => vec![("src", RefKind::Media)],
+        "object" => vec![("data", RefKind::Media)],
+        "video" => vec![("src", RefKind::Media), ("poster", RefKind::Image)],
+        "audio" | "source" | "track" => vec![("src", RefKind::Media)],
+        "link" if rel.contains("stylesheet") => vec![("href", RefKind::Style)],
+        "link" if rel.contains("modulepreload") => vec![("href", RefKind::Module)],
+        "link" if rel.contains("preconnect") || rel.contains("prefetch") || rel.contains("preload") || rel.contains("icon") => vec![("href", RefKind::Hint)],
+        _ => Vec::new(),
+    }
 }
 
-const SELECTOR: &str = "script, img, a, iframe, video, audio, source, link";
+const SELECTOR: &str = "script, img, input, a, iframe, embed, object, video, audio, source, track, link";
+
+fn srcset_urls(value: &str) -> impl Iterator<Item = &str> {
+    value.split(',').filter_map(|c| c.split_whitespace().next())
+}
+
+fn kind_of(el: &lol_html::html_content::Element<'_, '_>) -> Vec<(&'static str, RefKind)> {
+    let rel = el.get_attribute("rel").unwrap_or_default().to_ascii_lowercase();
+    attrs(&el.tag_name(), &rel, &el.get_attribute("type").unwrap_or_default())
+}
 
 pub fn scan(html: &str) -> Result<HtmlScan, String> {
     let refs = RefCell::new(Vec::new());
     let css = RefCell::new(vec![String::new()]);
     let js = RefCell::new(vec![String::new()]);
+    let style_attrs = RefCell::new(Vec::new());
     let group = Cell::new(0u32);
     rewrite_str(
         html,
@@ -42,13 +57,22 @@ pub fn scan(html: &str) -> Result<HtmlScan, String> {
                 }),
                 element!(SELECTOR, |el| {
                     let tag = el.tag_name();
-                    let rel = el.get_attribute("rel").unwrap_or_default().to_ascii_lowercase();
-                    if let Some((attr, kind)) = attr_kind(&tag, &rel) {
+                    for (attr, kind) in kind_of(el) {
                         if let Some(raw) = el.get_attribute(attr) {
                             let group = (tag == "source").then(|| group.get()).filter(|g| *g > 0);
                             refs.borrow_mut().push(RawRef { raw, kind, group });
                         }
                     }
+                    Ok(())
+                }),
+                element!("img[srcset], source[srcset]", |el| {
+                    for url in srcset_urls(&el.get_attribute("srcset").unwrap_or_default()) {
+                        refs.borrow_mut().push(RawRef { raw: url.to_owned(), kind: RefKind::Image, group: None });
+                    }
+                    Ok(())
+                }),
+                element!("[style]", |el| {
+                    style_attrs.borrow_mut().extend(el.get_attribute("style"));
                     Ok(())
                 }),
                 text!("style", |t| {
@@ -76,32 +100,119 @@ pub fn scan(html: &str) -> Result<HtmlScan, String> {
         },
     )
     .map_err(|e| e.to_string())?;
-    let clean = |v: Vec<String>| v.into_iter().filter(|s| !s.trim().is_empty()).collect();
-    Ok(HtmlScan { refs: refs.into_inner(), inline_css: clean(css.into_inner()), inline_js: clean(js.into_inner()) })
+    let clean = |v: Vec<String>| v.into_iter().filter(|s| !s.trim().is_empty()).collect::<Vec<_>>();
+    let mut inline_css = clean(css.into_inner());
+    // A declaration list parses like a rule body, so the same CSS scanner applies.
+    inline_css.extend(style_attrs.into_inner());
+    Ok(HtmlScan { refs: refs.into_inner(), inline_css, inline_js: clean(js.into_inner()) })
 }
 
+pub type Transform<'a> = &'a dyn Fn(&str) -> String;
+
 /// `Some(new)` replaces a reference; `None` removes the element (or the link target).
-pub fn rewrite(html: &str, changes: &BTreeMap<String, Option<String>>) -> Result<String, String> {
+/// `css` and `js` rewrite inline blocks at their parsed position, never by text search.
+pub fn rewrite(
+    html: &str,
+    changes: &BTreeMap<String, Option<String>>,
+    css: Transform<'_>,
+    js: Transform<'_>,
+) -> Result<String, String> {
+    let buffer = RefCell::new(String::new());
+    let inline = |t: &mut lol_html::html_content::TextChunk<'_>, f: Transform<'_>| {
+        buffer.borrow_mut().push_str(t.as_str());
+        if t.last_in_text_node() {
+            let whole = std::mem::take(&mut *buffer.borrow_mut());
+            t.replace(&f(&whole), ContentType::Html);
+        } else {
+            t.remove();
+        }
+    };
+    let out = rewrite_str(
+        html,
+        RewriteStrSettings {
+            element_content_handlers: vec![
+                element!(SELECTOR, |el| {
+                    let tag = el.tag_name();
+                    for (attr, _) in kind_of(el) {
+                        let Some(raw) = el.get_attribute(attr) else { continue };
+                        let Some(change) = changes.get(&raw) else { continue };
+                        match change {
+                            // Integrity hashes belong to the old remote bytes.
+                            Some(new) => {
+                                el.set_attribute(attr, new)?;
+                                el.remove_attribute("integrity");
+                                el.remove_attribute("crossorigin");
+                            }
+                            // Removing a remote subresource must not strip a link to the same URL.
+                            None if tag == "a" && (raw.contains("://") || raw.starts_with("//")) => {}
+                            None if tag == "a" || attr == "poster" => el.remove_attribute(attr),
+                            None => el.replace("<!-- removed by demo-splint -->", ContentType::Html),
+                        }
+                    }
+                    Ok(())
+                }),
+                element!("img[srcset], source[srcset]", |el| {
+                    let value = el.get_attribute("srcset").unwrap_or_default();
+                    if srcset_urls(&value).any(|u| changes.contains_key(u)) {
+                        let kept: Vec<String> = value
+                            .split(',')
+                            .filter_map(|candidate| {
+                                let mut parts = candidate.split_whitespace();
+                                let url = parts.next()?;
+                                let url = match changes.get(url) {
+                                    Some(new) => new.as_deref()?,
+                                    None => url,
+                                };
+                                Some(std::iter::once(url).chain(parts).collect::<Vec<_>>().join(" "))
+                            })
+                            .collect();
+                        el.set_attribute("srcset", &kept.join(", "))?;
+                    }
+                    Ok(())
+                }),
+                element!("[style]", |el| {
+                    if let Some(style) = el.get_attribute("style") {
+                        let new = css(&style);
+                        if new != style {
+                            el.set_attribute("style", &new)?;
+                        }
+                    }
+                    Ok(())
+                }),
+                text!("style", |t| {
+                    inline(t, css);
+                    Ok(())
+                }),
+                text!("script", |t| {
+                    inline(t, js);
+                    Ok(())
+                }),
+            ],
+            ..RewriteStrSettings::default()
+        },
+    )
+    .map_err(|e| e.to_string());
+    out
+}
+
+/// For previews: links do nothing and the page cannot schedule its own navigation.
+pub fn inert(html: &str) -> Result<String, String> {
     rewrite_str(
         html,
         RewriteStrSettings {
-            element_content_handlers: vec![element!(SELECTOR, |el| {
-                let tag = el.tag_name();
-                let rel = el.get_attribute("rel").unwrap_or_default().to_ascii_lowercase();
-                let Some((attr, _)) = attr_kind(&tag, &rel) else { return Ok(()) };
-                let Some(change) = el.get_attribute(attr).and_then(|r| changes.get(&r)) else { return Ok(()) };
-                match change {
-                    // Integrity hashes belong to the old remote bytes.
-                    Some(new) => {
-                        el.set_attribute(attr, new)?;
-                        el.remove_attribute("integrity");
-                        el.remove_attribute("crossorigin");
+            element_content_handlers: vec![
+                element!("a[href], area[href]", |el| {
+                    el.remove_attribute("href");
+                    Ok(())
+                }),
+                element!("meta[http-equiv], base", |el| {
+                    let refresh = el.get_attribute("http-equiv").is_some_and(|v| v.eq_ignore_ascii_case("refresh"));
+                    if refresh || el.tag_name() == "base" {
+                        el.remove();
                     }
-                    None if tag == "a" => el.remove_attribute(attr),
-                    None => el.replace("<!-- removed by demo-splint -->", ContentType::Html),
-                }
-                Ok(())
-            })],
+                    Ok(())
+                }),
+            ],
             ..RewriteStrSettings::default()
         },
     )
@@ -134,9 +245,17 @@ mod tests {
         assert_eq!((s.inline_css.len(), s.inline_js.len()), (1, 1));
     }
     #[test]
+    fn rewrites_inline_blocks_in_place_and_srcset() {
+        let c = BTreeMap::from([("a.png".to_owned(), Some("b.png".to_owned()))]);
+        let upper = |s: &str| s.replace("x", "X");
+        let out = rewrite("<!-- x --><script>x</script><img srcset=\"a.png 1x, c.png 2x\">", &c, &upper, &upper).unwrap();
+        assert!(out.contains("<!-- x --><script>X</script>") && out.contains("b.png 1x, c.png 2x"), "{out}");
+    }
+    #[test]
     fn rewrites_and_removes() {
         let c = BTreeMap::from([("A.js".to_owned(), Some("a.js".to_owned())), ("https://t.example/t.js".to_owned(), None)]);
-        let out = rewrite("<script src=\"A.js\" integrity=z></script><script src=\"https://t.example/t.js\"></script>", &c).unwrap();
+        let same = |s: &str| s.to_owned();
+        let out = rewrite("<script src=\"A.js\" integrity=z></script><script src=\"https://t.example/t.js\"></script>", &c, &same, &same).unwrap();
         assert!(out.contains("src=\"a.js\"") && !out.contains("integrity") && !out.contains("t.example"));
     }
 }

@@ -10,6 +10,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+base64.workspace = true
 splint-types = { path = "../splint-types", version = "0.1.0" }
 splint-graph = { path = "../splint-graph", version = "0.1.0" }
 splint-html = { path = "../splint-html", version = "0.1.0" }
