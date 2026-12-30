@@ -9,7 +9,9 @@ use splint_types::{Bundle, BundlePath};
 use splint_verify::{replay, StepResult};
 use std::collections::BTreeSet;
 
+mod extensions;
 pub mod sample;
+pub use extensions::{check_copy, SecretState};
 
 pub struct Workspace {
     source: Bundle,
@@ -18,6 +20,8 @@ pub struct Workspace {
     journey: Journey,
     proposals: Vec<Proposal>,
     ledger: Ledger,
+    recovery: extensions::Recovery,
+    review: splint_secrets::Review,
 }
 
 #[derive(Serialize)]
@@ -37,6 +41,7 @@ pub struct View {
     pub decided: std::collections::BTreeMap<String, Fix>,
     pub issues: Vec<ScanIssue>,
     pub removed: Vec<String>,
+    pub secrets: SecretState,
 }
 
 struct Repaired {
@@ -60,19 +65,28 @@ impl Workspace {
         }
         .map_err(|e| e.to_string())?;
         let proposals = propose_all(&source, &graph);
-        Ok(Self {
+        let mut workspace = Self {
             source_sha: source.digest(),
             source,
             graph,
             journey,
             proposals,
             ledger: Ledger::default(),
-        })
+            recovery: Default::default(),
+            review: Default::default(),
+        };
+        workspace.review_again()?;
+        Ok(workspace)
     }
 
     fn repaired(&self) -> Result<Repaired, String> {
         let choices = self.ledger.choices();
-        let changes = splint_patch::changes(&self.source, &self.proposals, &choices);
+        let changes = splint_patch::changes(
+            &self.source,
+            &self.proposals,
+            &choices,
+            &self.recovery.bodies,
+        );
         let classic = splint_patch::classic(&self.proposals, &choices);
         let bundle = splint_patch::apply(&self.source, &changes, &classic)?;
         let graph = splint_graph::build(&bundle);
@@ -128,6 +142,7 @@ impl Workspace {
             decided: self.ledger.choices(),
             issues: self.graph.issues.clone(),
             removed: self.removed(),
+            secrets: self.secrets(),
         })
     }
 
@@ -136,7 +151,7 @@ impl Workspace {
         self.ledger
             .decide(&self.proposals, id, fix)
             .map_err(|e| e.to_string())?;
-        if let Err(e) = self.repaired() {
+        if let Err(e) = self.review_again() {
             self.ledger = before;
             return Err(e);
         }
@@ -144,7 +159,9 @@ impl Workspace {
     }
 
     pub fn undo(&mut self) -> bool {
-        self.ledger.undo().is_some()
+        let undone = self.ledger.undo().is_some();
+        // Every state in the ledger's past has already been patched successfully.
+        undone && self.review_again().is_ok()
     }
 
     pub fn preview(&self, step: usize, repaired: bool) -> Result<String, String> {
@@ -173,25 +190,32 @@ impl Workspace {
     }
 
     /// Repaired archive plus its receipt. Allowed with broken steps; the receipt says which.
+    /// Refused until the secret check has run and any hit has been decided.
     pub fn export(&self) -> Result<(Vec<u8>, String), String> {
         let r = self.repaired()?;
-        let zip = splint_export::write_zip(&r.bundle).map_err(|e| e.to_string())?;
-        let repaired_sha = r.bundle.digest();
-        let changed_files = r
-            .bundle
+        let bundle = self.review.release(&r.bundle)?;
+        let zip = splint_export::write_zip(&bundle).map_err(|e| e.to_string())?;
+        let repaired_sha = bundle.digest();
+        let changed_files = bundle
             .files
             .iter()
             .filter(|(p, b)| self.source.files.get(*p) != Some(b))
             .map(|(p, _)| p.as_str().to_owned())
             .collect();
+        let hits = self.review.hits().len();
+        let seal = splint_seal::seal(&bundle);
         let (receipt, _) = splint_receipt::render(&splint_receipt::Receipt {
-            schema: "demo-splint/receipt@1",
+            schema: "demo-splint/receipt@2",
             source_sha256: &self.source_sha,
             repaired_sha256: &repaired_sha,
             journey_origin: &self.journey.origin,
             steps: &r.after,
             changed_files,
             removed_dependencies: self.removed(),
+            recovered_from_recording: self.recovered(),
+            secret_like_values: hits,
+            secret_like_values_masked: hits > 0 && self.review.masking() == Some(true),
+            seal: &seal,
             method: "static replay with demand-driven repair questions",
             not_checked: splint_receipt::NOT_CHECKED,
         })?;
@@ -223,8 +247,14 @@ impl Workspace {
                 }
             }
         }
-        self.ledger = ledger;
-        self.journey = saved.journey;
+        let previous = (
+            std::mem::replace(&mut self.ledger, ledger),
+            std::mem::replace(&mut self.journey, saved.journey),
+        );
+        if let Err(e) = self.review_again() {
+            (self.ledger, self.journey) = previous;
+            return Err(e);
+        }
         Ok(())
     }
 }

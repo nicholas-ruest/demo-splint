@@ -10,6 +10,12 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+splint-recording = { path = "../splint-recording", version = "0.1.0" }
+splint-secrets = { path = "../splint-secrets", version = "0.1.0" }
+splint-seal = { path = "../splint-seal", version = "0.1.0" }
+splint-path = { path = "../splint-path", version = "0.1.0" }
+url.workspace = true
+serde_json.workspace = true
 splint-types = { path = "../splint-types", version = "0.1.0" }
 splint-intake = { path = "../splint-intake", version = "0.1.0" }
 splint-graph = { path = "../splint-graph", version = "0.1.0" }
@@ -27,7 +33,6 @@ splint-session = { path = "../splint-session", version = "0.1.0" }
 serde.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 zip.workspace = true
 splint-candidates = { path = "../splint-candidates" }
 splint-demand = { path = "../splint-demand" }

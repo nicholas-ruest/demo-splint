@@ -12,6 +12,14 @@ pub enum Fix {
     Point { target: String },
     /// Build an existing file into the reference, so it also works from a folder.
     Embed { file: String },
+    /// Build in the answer the demo's server gave when it was recorded. `sha256` pins the
+    /// exact redacted body the user saw.
+    Recorded {
+        endpoint: String,
+        sha256: String,
+        signed_in: bool,
+        redacted: usize,
+    },
     /// Load a self-contained module script as a classic one, which a folder allows.
     Classic { target: String },
     /// Delete the dependency (analytics, preconnect, optional widgets).

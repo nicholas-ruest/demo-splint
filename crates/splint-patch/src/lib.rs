@@ -12,6 +12,7 @@ pub fn changes(
     source: &Bundle,
     proposals: &[Proposal],
     choices: &BTreeMap<String, Fix>,
+    recorded: &BTreeMap<String, String>,
 ) -> Changes {
     let mut out = Changes::new();
     for p in proposals {
@@ -22,6 +23,13 @@ pub fn changes(
                 None => continue,
             },
             Some(Fix::Classic { target }) => Some(target.clone()),
+            Some(Fix::Recorded { sha256, .. }) => match recorded.get(sha256) {
+                Some(body) => Some(format!(
+                    "data:application/json;base64,{}",
+                    STANDARD.encode(body)
+                )),
+                None => continue,
+            },
             Some(Fix::Remove) => None,
             Some(Fix::Keep) | None => continue,
         };
@@ -129,7 +137,7 @@ mod tests {
         let none = BTreeMap::new();
         let fixed = apply(
             &source,
-            &changes(&source, &proposals, &none),
+            &changes(&source, &proposals, &none, &BTreeMap::new()),
             &classic(&proposals, &none),
         )
         .unwrap();
@@ -162,7 +170,7 @@ mod tests {
         let none = BTreeMap::new();
         let fixed = apply(
             &source,
-            &changes(&source, &proposals, &none),
+            &changes(&source, &proposals, &none, &BTreeMap::new()),
             &classic(&proposals, &none),
         )
         .unwrap();
@@ -246,7 +254,7 @@ mod tests {
         let none = BTreeMap::new();
         let fixed = apply(
             &source,
-            &changes(&source, &proposals, &none),
+            &changes(&source, &proposals, &none, &BTreeMap::new()),
             &classic(&proposals, &none),
         )
         .unwrap();

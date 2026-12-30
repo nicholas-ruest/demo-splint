@@ -14,6 +14,12 @@ pub struct Receipt<'a> {
     pub changed_files: Vec<String>,
     /// Dependencies deleted rather than restored. A step can load and still lack these features.
     pub removed_dependencies: Vec<String>,
+    /// Server answers built in from a browser recording, as `GET /path`.
+    pub recovered_from_recording: Vec<String>,
+    pub secret_like_values: usize,
+    pub secret_like_values_masked: bool,
+    /// Lets a copy of the ZIP be checked file by file. Not a signature.
+    pub seal: &'a splint_seal::Seal,
     pub method: &'static str,
     pub not_checked: &'static [&'static str],
 }
@@ -37,8 +43,13 @@ mod tests {
 
     #[test]
     fn states_what_was_removed_and_not_checked_with_a_digest_of_itself() {
+        let seal = splint_seal::seal(&splint_types::Bundle::default());
         let r = Receipt {
-            schema: "demo-splint/receipt@1",
+            recovered_from_recording: vec!["GET /api/a".into()],
+            secret_like_values: 0,
+            secret_like_values_masked: false,
+            seal: &seal,
+            schema: "demo-splint/receipt@2",
             source_sha256: "aa",
             repaired_sha256: "bb",
             journey_origin: "authored",

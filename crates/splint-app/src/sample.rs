@@ -64,6 +64,9 @@ mod tests {
             "{:?}",
             done.after
         );
+        assert!(w.export().is_err(), "export waits for the secret check");
+        w.judge_secrets(vec![false; w.secret_candidates().len()])
+            .unwrap();
         let (zip, receipt) = w.export().unwrap();
         assert!(receipt.contains("removed_dependencies"));
         // The exported archive must hold up when imported again.

@@ -10,6 +10,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+splint-seal = { path = "../splint-seal", version = "0.1.0" }
 splint-types = { path = "../splint-types", version = "0.1.0" }
 splint-verify = { path = "../splint-verify", version = "0.1.0" }
 serde.workspace = true

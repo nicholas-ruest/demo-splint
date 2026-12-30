@@ -1,0 +1,18 @@
+[package]
+name = "splint-recording"
+description = "Recover data a demo's server returned, from a browser recording (HAR)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+splint-types = { path = "../splint-types", version = "0.1.0" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+base64.workspace = true
+url.workspace = true

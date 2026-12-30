@@ -25,3 +25,5 @@ swc_ecma_parser = "*"
 swc_ecma_visit = "*"
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2", "deflate-flate2-zlib-rs"] }
 base64 = "0.22"
+# ruvnet/RuCelium (MIT): Merkle tree used to seal and check exports. Exact pin.
+rucelium-notary = "=0.1.0"

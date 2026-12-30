@@ -47,6 +47,15 @@ fn declared_entries(bytes: &[u8]) -> Option<usize> {
 
 /// Read an archive into a bundle, stripping one shared top-level folder.
 pub fn read_zip(bytes: &[u8], limits: Limits) -> Result<Bundle, IntakeError> {
+    read(bytes, limits, true)
+}
+
+/// Read an archive keeping every folder, for comparing a copy against a record of its names.
+pub fn read_zip_verbatim(bytes: &[u8], limits: Limits) -> Result<Bundle, IntakeError> {
+    read(bytes, limits, false)
+}
+
+fn read(bytes: &[u8], limits: Limits, strip: bool) -> Result<Bundle, IntakeError> {
     if bytes.len() > limits.archive_bytes {
         return Err(IntakeError::ArchiveTooLarge);
     }
@@ -81,6 +90,7 @@ pub fn read_zip(bytes: &[u8], limits: Limits) -> Result<Bundle, IntakeError> {
     }
     let root = entries
         .first()
+        .filter(|_| strip)
         .and_then(|(n, _)| n.split_once('/'))
         .filter(|(r, _)| !matches!(*r, "" | "." | ".."))
         .map(|(r, _)| format!("{r}/"))

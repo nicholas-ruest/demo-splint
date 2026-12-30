@@ -1,0 +1,15 @@
+[package]
+name = "splint-secrets"
+description = "Find values that must not leave with an exported demo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+splint-types = { path = "../splint-types", version = "0.1.0" }
+serde.workspace = true
+base64.workspace = true
