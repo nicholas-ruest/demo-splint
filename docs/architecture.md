@@ -4,7 +4,7 @@ Generated from `cargo metadata`. Responsibility is each crate's own manifest des
 
 | Crate | Responsibility | Depends on | Tests |
 |---|---|---|---|
-| splint-app | Repair workflow use cases | -candidates, -decisions, -demand, -diagnose, -export, -graph, -intake, -journey, -patch, -path, -preview, -receipt, -recording, -seal, -secrets, -session, -types, -verify | 23 |
+| splint-app | Repair workflow use cases | -candidates, -decisions, -demand, -diagnose, -export, -graph, -intake, -journey, -patch, -path, -preview, -receipt, -recording, -seal, -secrets, -session, -types, -verify | 24 |
 | splint-bench | Held-out demand benchmark | -demand | 1 |
 | splint-candidates | Repair candidate generation | -diagnose, -graph, -js, -path, -types | 2 |
 | splint-css | CSS reference scan and rewrite | -types | 2 |
@@ -21,9 +21,9 @@ Generated from `cargo metadata`. Responsibility is each crate's own manifest des
 | splint-path | Offline URL resolution | -types | 2 |
 | splint-preview | Sealed offline page preview | -css, -diagnose, -graph, -html, -js, -path, -types | 1 |
 | splint-receipt | Repair receipt | -seal, -types, -verify | 1 |
-| splint-recording | Recover data a demo's server returned, from a browser recording (HAR) | -types | 2 |
+| splint-recording | Recover data a demo's server returned, from a browser recording (HAR) | -types | 3 |
 | splint-seal | Seal an exported demo and check a copy against the seal | -types | 3 |
-| splint-secrets | Find values that must not leave with an exported demo | -types | 2 |
+| splint-secrets | Find values that must not leave with an exported demo | -types | 3 |
 | splint-session | Versioned save and restore | -decisions, -journey | 1 |
 | splint-types | Bundle, path and reference vocabulary | none | 2 |
 | splint-verify | Replay verdicts | -demand, -diagnose, -graph, -journey, -path, -types | 1 |

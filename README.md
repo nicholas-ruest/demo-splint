@@ -12,7 +12,7 @@ Runs entirely in your browser · MIT
 
 <img src="docs/assets/mobile.png" alt="The same step on a phone" width="300">
 
-A browser trace of the whole journey is in [docs/evidence](docs/evidence/primary-journey-trace.zip) (open it with `npx playwright show-trace`).
+A browser trace of the repair journey (recorded before the recording, secret and copy-check panels were added) is in [docs/evidence](docs/evidence/primary-journey-trace.zip) (open it with `npx playwright show-trace`).
 
 ## Who it is for
 A solutions engineer or consultant who has a static demo (HTML, CSS, JavaScript, assets) and has to show it offline tomorrow. The export is meant to be opened straight from a folder. Typical faults: a stylesheet whose name differs in capitals, Windows backslashes, `/root` paths, a script from a CDN, data fetched from a server that only runs on the author's machine, any `fetch` of a local file (browsers block it from a folder, so the data is built into the script), or a default bundler build whose `type="module"` and `crossorigin` tags leave the page blank.

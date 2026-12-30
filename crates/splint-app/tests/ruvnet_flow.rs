@@ -98,7 +98,7 @@ fn masking_that_would_break_a_step_is_refused_and_keys_stay_out_of_the_receipt()
         (
             "index.html",
             format!(
-                "<img src={name}><script src=\"https://m.example/j?key=SECRETKEY123\"></script>"
+                "<img src={written}><script src=\"https://m.example/j?key=SECRETKEY123\"></script>"
             ),
         ),
         (file.as_str(), "x".into()),
