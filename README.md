@@ -2,13 +2,17 @@
 
 **Your offline customer demo broke on someone else's laptop. Replay it, fix what stops each step loading, and take away a repaired ZIP.**
 
-[Live preview](https://nicholas-ruest.github.io/demo-splint-dream-machine-20261229/) · no login · runs entirely in your browser · MIT
+Runs entirely in your browser · MIT
 
-> **Status: working preview, not a completed Dream Machine delivery.** The nightly contract's integration and domain-model counts are [not met](#not-met). The engineering checks and the live demo are real.
+> **Not released. There is no public demo.** The engineering checks run, but the release gate fails on the [unmet requirements](#not-met), and deployment is blocked until it passes. Run it from source below.
 
 ![A step that will not load yet, with the repair question beside the preview](docs/assets/desktop.png)
 
+![The repaired berth board, with the ships drawn from data built into the script](docs/assets/desktop-repaired.png)
+
 <img src="docs/assets/mobile.png" alt="The same step on a phone" width="300">
+
+A browser trace of the whole journey is in [docs/evidence](docs/evidence/primary-journey-trace.zip) (open it with `npx playwright show-trace`).
 
 ## Who it is for
 A solutions engineer or consultant who has a static demo (HTML, CSS, JavaScript, assets) and has to show it offline tomorrow. The export is meant to be opened straight from a folder. Typical faults: a stylesheet whose name differs in capitals, Windows backslashes, `/root` paths, a script from a CDN, data fetched from a server that only runs on the author's machine, or any `fetch` of a local file (browsers block it from a folder, so the data is built into the script).
@@ -55,7 +59,7 @@ flowchart LR
   decisions --> session
   app --- wasm --- UI[TypeScript view]
 ```
-All rules are Rust (21 crates). TypeScript renders the serialized view and sends commands. Decisions are recorded in [26 ADRs](docs/adr); boundaries in [docs/contexts.md](docs/contexts.md).
+All rules are Rust (21 crates, [inventory and graph](docs/architecture.md)). TypeScript renders the serialized view and sends commands. Decisions are recorded in [27 ADRs](docs/adr); boundaries in [docs/contexts.md](docs/contexts.md).
 
 ## The method, and what was measured
 A repair question is asked only if two answers to it could change whether some step loads. This adapts the *necessary cell* definition from [Farsight](https://arxiv.org/abs/2612.38503) (v1, 2026-12-23) to an AND-of-OR formula over page resources. It is **not** an implementation of Farsight's database engine, and pruning an AND-OR formula is not new in itself.
@@ -72,8 +76,9 @@ Threshold, fixed before the held-out run: no differing verdicts and at least 25%
 Needs Rust with `wasm32-unknown-unknown`, `wasm-pack`, `cargo-audit`, Node 22.
 ```sh
 cd web && npm ci && npm run wasm && npm run dev   # try it
-./scripts/validate.sh                             # every engineering gate (CI runs this)
-./scripts/publication-gate.sh                     # contract counts; fails today
+cd ..
+./scripts/validate.sh                             # everything, ending in the release gate (fails today)
+./scripts/validate.sh --engineering-only          # without the release gate
 ```
 
 ## Privacy and security
@@ -87,6 +92,8 @@ Checks that files load, not that the product behaves. Not seen: URLs built at ru
 - Enterprise integrations: 1 of 3 by a strict reading.
 - Independent review found false "works" verdicts, a navigation escape, wrong-text rewrites and hostile-input hangs. Those were fixed; it also judged that a green verdict is only a preflight, which is the honest reading.
 - Full domain-driven bounded contexts: 6 of 10.
+- The frontier method does not beat the strongest baseline (straightforward local pruning).
+- No ruvnet project was found with a natural runtime role; none was forced in.
 - No head-to-head with existing tools; no novelty claim.
 - Core Memory was consulted as unscreened background only; no outcome was recorded to it.
 
