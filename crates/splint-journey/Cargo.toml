@@ -1,0 +1,18 @@
+[package]
+name = "splint-journey"
+description = "Guided journey model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+splint-types = { path = "../splint-types", version = "0.1.0" }
+splint-graph = { path = "../splint-graph", version = "0.1.0" }
+splint-path = { path = "../splint-path", version = "0.1.0" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

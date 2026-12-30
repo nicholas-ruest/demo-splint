@@ -1,0 +1,15 @@
+[package]
+name = "splint-decisions"
+description = "Decision ledger"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+splint-candidates = { path = "../splint-candidates", version = "0.1.0" }
+serde.workspace = true
+thiserror.workspace = true

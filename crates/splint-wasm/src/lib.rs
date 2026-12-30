@@ -1,0 +1,43 @@
+//! Thin browser facade: serialization only, no rules.
+use splint_app::Workspace;
+use wasm_bindgen::prelude::*;
+
+fn js(e: impl ToString) -> JsError {
+    JsError::new(&e.to_string())
+}
+
+#[wasm_bindgen]
+pub struct Session(Workspace);
+
+#[wasm_bindgen]
+impl Session {
+    #[wasm_bindgen(constructor)]
+    pub fn new(zip: &[u8]) -> Result<Session, JsError> {
+        Workspace::import(zip).map(Session).map_err(js)
+    }
+    pub fn view(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.0.view().map_err(js)?).map_err(js)
+    }
+    pub fn decide(&mut self, id: &str, fix_json: &str) -> Result<(), JsError> {
+        let fix = serde_json::from_str(fix_json).map_err(js)?;
+        self.0.decide(id, fix).map_err(js)
+    }
+    pub fn undo(&mut self) -> bool {
+        self.0.undo()
+    }
+    pub fn preview(&self, step: usize) -> Result<String, JsError> {
+        self.0.preview(step).map_err(js)
+    }
+    pub fn export_zip(&self) -> Result<Vec<u8>, JsError> {
+        Ok(self.0.export().map_err(js)?.0)
+    }
+    pub fn receipt(&self) -> Result<String, JsError> {
+        Ok(self.0.export().map_err(js)?.1)
+    }
+    pub fn save(&self) -> Result<String, JsError> {
+        self.0.save().map_err(js)
+    }
+    pub fn restore(&mut self, json: &str) -> Result<(), JsError> {
+        self.0.restore(json).map_err(js)
+    }
+}

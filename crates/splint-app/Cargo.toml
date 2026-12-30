@@ -1,0 +1,27 @@
+[package]
+name = "splint-app"
+description = "Repair workflow use cases"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+splint-types = { path = "../splint-types", version = "0.1.0" }
+splint-intake = { path = "../splint-intake", version = "0.1.0" }
+splint-graph = { path = "../splint-graph", version = "0.1.0" }
+splint-journey = { path = "../splint-journey", version = "0.1.0" }
+splint-diagnose = { path = "../splint-diagnose", version = "0.1.0" }
+splint-candidates = { path = "../splint-candidates", version = "0.1.0" }
+splint-demand = { path = "../splint-demand", version = "0.1.0" }
+splint-decisions = { path = "../splint-decisions", version = "0.1.0" }
+splint-patch = { path = "../splint-patch", version = "0.1.0" }
+splint-verify = { path = "../splint-verify", version = "0.1.0" }
+splint-preview = { path = "../splint-preview", version = "0.1.0" }
+splint-export = { path = "../splint-export", version = "0.1.0" }
+splint-receipt = { path = "../splint-receipt", version = "0.1.0" }
+splint-session = { path = "../splint-session", version = "0.1.0" }
+serde.workspace = true

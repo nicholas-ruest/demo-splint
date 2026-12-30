@@ -1,0 +1,29 @@
+//! Receipt binding the input, the decisions and the output. It records what was checked,
+//! and it is not a signature.
+use serde::Serialize;
+use splint_types::sha256_hex;
+use splint_verify::StepResult;
+
+#[derive(Debug, Serialize)]
+pub struct Receipt<'a> {
+    pub schema: &'static str,
+    pub source_sha256: &'a str,
+    pub repaired_sha256: &'a str,
+    pub journey_origin: &'a str,
+    pub steps: &'a [StepResult],
+    pub changed_files: Vec<String>,
+    pub method: &'static str,
+    pub not_checked: &'static [&'static str],
+}
+
+pub const NOT_CHECKED: &[&str] = &[
+    "URLs assembled at run time",
+    "relative imports between ES modules in the preview",
+    "application behaviour, layout and server-side APIs",
+];
+
+pub fn render(receipt: &Receipt<'_>) -> Result<(String, String), String> {
+    let json = serde_json::to_string_pretty(receipt).map_err(|e| e.to_string())?;
+    let digest = sha256_hex(json.as_bytes());
+    Ok((json, digest))
+}

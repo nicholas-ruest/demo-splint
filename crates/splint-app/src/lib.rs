@@ -1,0 +1,174 @@
+//! Workflow use cases. Every command either fully succeeds or leaves the accepted state untouched.
+use serde::Serialize;
+use splint_candidates::{propose, Fix, Proposal};
+use splint_decisions::Ledger;
+use splint_demand::{necessary, Truth};
+use splint_graph::{Graph, ScanIssue};
+use splint_journey::Journey;
+use splint_types::{Bundle, BundlePath};
+use splint_verify::{replay, StepResult};
+use std::collections::BTreeSet;
+
+pub struct Workspace {
+    source: Bundle,
+    source_sha: String,
+    graph: Graph,
+    journey: Journey,
+    proposals: Vec<Proposal>,
+    ledger: Ledger,
+}
+
+#[derive(Serialize)]
+pub struct View {
+    pub source_sha256: String,
+    pub files: usize,
+    pub journey_origin: String,
+    /// Steps of the untouched upload.
+    pub before: Vec<StepResult>,
+    /// Steps of the repaired copy.
+    pub after: Vec<StepResult>,
+    pub proposals: Vec<Proposal>,
+    /// Undecided findings that can still change a step, in journey order.
+    pub questions: Vec<String>,
+    pub skippable: usize,
+    pub automatic: usize,
+    pub decided: std::collections::BTreeMap<String, Fix>,
+    pub issues: Vec<ScanIssue>,
+}
+
+struct Repaired {
+    bundle: Bundle,
+    graph: Graph,
+    after: Vec<StepResult>,
+    necessary: BTreeSet<String>,
+    undecided: BTreeSet<String>,
+}
+
+impl Workspace {
+    pub fn import(zip: &[u8]) -> Result<Self, String> {
+        let source = splint_intake::read_zip(zip, Default::default()).map_err(|e| e.to_string())?;
+        let graph = splint_graph::build(&source);
+        let manifest = BundlePath::new("demo-journey.json").map_err(|e| e.to_string())?;
+        let journey = match source.files.get(&manifest) {
+            Some(_) => splint_journey::parse(source.text(&manifest).ok_or("journey file is not UTF-8")?),
+            None => splint_journey::infer(&source, &graph),
+        }
+        .map_err(|e| e.to_string())?;
+        let proposals = splint_diagnose::diagnose(&source, &graph).iter().map(|f| propose(&source, f)).collect();
+        Ok(Self { source_sha: source.digest(), source, graph, journey, proposals, ledger: Ledger::default() })
+    }
+
+    fn repaired(&self) -> Result<Repaired, String> {
+        let choices = self.ledger.choices();
+        let changes = splint_patch::changes(&self.proposals, &choices);
+        let bundle = splint_patch::apply(&self.source, &changes)?;
+        let graph = splint_graph::build(&bundle);
+        let undecided: BTreeSet<String> = self
+            .proposals
+            .iter()
+            .filter(|p| p.automatic.is_none() && !choices.contains_key(&p.finding.id))
+            .map(|p| p.finding.id.clone())
+            .collect();
+        let (after, reqs) = replay(&bundle, &graph, &self.journey, &undecided);
+        Ok(Repaired { necessary: necessary(&reqs), bundle, graph, after, undecided })
+    }
+
+    pub fn view(&self) -> Result<View, String> {
+        let r = self.repaired()?;
+        let all: BTreeSet<String> = self.proposals.iter().map(|p| p.finding.id.clone()).collect();
+        let (before, _) = replay(&self.source, &self.graph, &self.journey, &all);
+        let mut questions: Vec<String> = Vec::new();
+        for id in r.after.iter().filter(|s| s.truth == Truth::Open).flat_map(|s| &s.blockers) {
+            if r.necessary.contains(id) && !questions.contains(id) {
+                questions.push(id.clone());
+            }
+        }
+        Ok(View {
+            source_sha256: self.source_sha.clone(),
+            files: self.source.files.len(),
+            journey_origin: self.journey.origin.clone(),
+            before,
+            skippable: r.undecided.len() - questions.len().min(r.undecided.len()),
+            automatic: self.proposals.iter().filter(|p| p.automatic.is_some()).count(),
+            after: r.after,
+            proposals: self.proposals.clone(),
+            questions,
+            decided: self.ledger.choices(),
+            issues: self.graph.issues.clone(),
+        })
+    }
+
+    pub fn decide(&mut self, id: &str, fix: Fix) -> Result<(), String> {
+        let before = self.ledger.clone();
+        self.ledger.decide(&self.proposals, id, fix).map_err(|e| e.to_string())?;
+        if let Err(e) = self.repaired() {
+            self.ledger = before;
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    pub fn undo(&mut self) -> bool {
+        self.ledger.undo().is_some()
+    }
+
+    pub fn preview(&self, step: usize) -> Result<String, String> {
+        let r = self.repaired()?;
+        let s = self.journey.steps.get(step).ok_or("no such step")?;
+        let page = BundlePath::new(&s.page).map_err(|e| e.to_string())?;
+        splint_preview::seal(&r.bundle, &r.graph, &page)
+    }
+
+    /// Repaired archive plus its receipt. Allowed with broken steps; the receipt says which.
+    pub fn export(&self) -> Result<(Vec<u8>, String), String> {
+        let r = self.repaired()?;
+        let zip = splint_export::write_zip(&r.bundle).map_err(|e| e.to_string())?;
+        let repaired_sha = r.bundle.digest();
+        let changed_files = r
+            .bundle
+            .files
+            .iter()
+            .filter(|(p, b)| self.source.files.get(*p) != Some(b))
+            .map(|(p, _)| p.as_str().to_owned())
+            .collect();
+        let (receipt, _) = splint_receipt::render(&splint_receipt::Receipt {
+            schema: "demo-splint/receipt@1",
+            source_sha256: &self.source_sha,
+            repaired_sha256: &repaired_sha,
+            journey_origin: &self.journey.origin,
+            steps: &r.after,
+            changed_files,
+            method: "static replay with demand-driven repair questions",
+            not_checked: splint_receipt::NOT_CHECKED,
+        })?;
+        Ok((zip, receipt))
+    }
+
+    pub fn save(&self) -> Result<String, String> {
+        splint_session::encode(&splint_session::Saved {
+            version: splint_session::VERSION,
+            source_sha256: self.source_sha.clone(),
+            journey: self.journey.clone(),
+            events: self.ledger.events().to_vec(),
+        })
+        .map_err(|e| e.to_string())
+    }
+
+    /// Re-validates every saved decision before adopting any of it.
+    pub fn restore(&mut self, json: &str) -> Result<(), String> {
+        let saved = splint_session::decode(json, &self.source_sha).map_err(|e| e.to_string())?;
+        splint_journey::validate(&saved.journey).map_err(|e| e.to_string())?;
+        let mut ledger = Ledger::default();
+        for e in saved.events {
+            match e {
+                splint_decisions::Event::Decided { id, fix } => ledger.decide(&self.proposals, &id, fix).map_err(|e| e.to_string())?,
+                splint_decisions::Event::Undone { .. } => {
+                    ledger.undo();
+                }
+            }
+        }
+        self.ledger = ledger;
+        self.journey = saved.journey;
+        Ok(())
+    }
+}

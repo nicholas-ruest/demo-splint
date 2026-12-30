@@ -1,0 +1,19 @@
+[package]
+name = "splint-preview"
+description = "Sealed offline page preview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+splint-types = { path = "../splint-types", version = "0.1.0" }
+splint-graph = { path = "../splint-graph", version = "0.1.0" }
+splint-path = { path = "../splint-path", version = "0.1.0" }
+splint-html = { path = "../splint-html", version = "0.1.0" }
+splint-css = { path = "../splint-css", version = "0.1.0" }
+splint-js = { path = "../splint-js", version = "0.1.0" }
+base64.workspace = true

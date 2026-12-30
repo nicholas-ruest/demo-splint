@@ -1,0 +1,99 @@
+//! Propose bounded repairs. A proposal is automatic only when exactly one reading is possible.
+use serde::{Deserialize, Serialize};
+use splint_diagnose::{Defect, Finding};
+use splint_path::{relative, resolve, Target};
+use splint_types::{Bundle, BundlePath, RefKind};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum Fix {
+    /// Point the reference at an existing bundle file.
+    Point { target: String },
+    /// Delete the dependency (analytics, preconnect, optional widgets).
+    Remove,
+    /// Leave the reference as it is and accept the failure.
+    Keep,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Proposal {
+    pub finding: Finding,
+    pub options: Vec<Fix>,
+    pub automatic: Option<Fix>,
+}
+
+fn point(finding: &Finding, to: &BundlePath) -> Fix {
+    Fix::Point { target: relative(&finding.file, to) }
+}
+
+fn stem(name: &str) -> String {
+    let base = name.split('.').next().unwrap_or(name);
+    base.to_ascii_lowercase()
+}
+
+/// Requested file name, without query or fragment.
+fn wanted_name(raw: &str) -> String {
+    let path = raw.split(['?', '#']).next().unwrap_or(raw);
+    path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned()
+}
+
+pub fn propose(bundle: &Bundle, finding: &Finding) -> Proposal {
+    let name = wanted_name(&finding.raw);
+    let ext = name.rsplit_once('.').map(|x| x.1.to_ascii_lowercase()).unwrap_or_default();
+    let local = match resolve(&finding.file, &finding.raw) {
+        Target::Local { path, .. } => Some(path),
+        _ => None,
+    };
+    let exact: Vec<&BundlePath> = match (finding.defect, &local) {
+        (Defect::RootedPath | Defect::Backslash, Some(p)) => vec![p],
+        (Defect::CaseMismatch, Some(p)) => {
+            bundle.files.keys().filter(|k| k.as_str().eq_ignore_ascii_case(p.as_str())).collect()
+        }
+        _ => Vec::new(),
+    };
+    let mut near: Vec<&BundlePath> = exact.clone();
+    if near.is_empty() {
+        near = bundle.files.keys().filter(|k| k.file_name().eq_ignore_ascii_case(&name)).collect();
+    }
+    if near.is_empty() && !ext.is_empty() {
+        // `lib.min.js` versus `lib-4.2.js`: same family, same type.
+        let want = stem(&name);
+        near = bundle
+            .files
+            .keys()
+            .filter(|k| k.extension() == ext && (stem(k.file_name()).starts_with(&want) || want.starts_with(&stem(k.file_name()))))
+            .collect();
+    }
+    near.truncate(5);
+    let mut options: Vec<Fix> = near.iter().map(|p| point(finding, p)).collect();
+    let automatic = match (exact.as_slice(), finding.defect) {
+        ([one], _) => Some(point(finding, one)),
+        // Connection hints never carry content.
+        (_, Defect::RemoteOnline) if finding.kind == RefKind::Hint => Some(Fix::Remove),
+        _ => None,
+    };
+    options.push(Fix::Remove);
+    options.push(Fix::Keep);
+    Proposal { finding: finding.clone(), options, automatic }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn finding(file: &str, raw: &str, defect: Defect) -> Finding {
+        let file = BundlePath::new(file).unwrap();
+        Finding { id: splint_diagnose::finding_id(&file, raw), file, raw: raw.into(), kind: RefKind::Script, group: None, defect }
+    }
+    #[test]
+    fn unique_exact_is_automatic_and_similar_is_not() {
+        let mut b = Bundle::default();
+        for n in ["js/App.js", "vendor/chart-4.js"] {
+            b.files.insert(BundlePath::new(n).unwrap(), vec![]);
+        }
+        let case = propose(&b, &finding("pages/a.html", "../js/app.js", Defect::CaseMismatch));
+        assert_eq!(case.automatic, Some(Fix::Point { target: "../js/App.js".into() }));
+        let cdn = propose(&b, &finding("index.html", "https://c.example/chart.min.js", Defect::RemoteOnline));
+        assert_eq!(cdn.automatic, None);
+        assert_eq!(cdn.options[0], Fix::Point { target: "vendor/chart-4.js".into() });
+    }
+}

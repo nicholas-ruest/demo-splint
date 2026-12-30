@@ -1,0 +1,14 @@
+[package]
+name = "splint-path"
+description = "Offline URL resolution"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+splint-types = { path = "../splint-types", version = "0.1.0" }
+url.workspace = true
