@@ -18,7 +18,8 @@ export function choice(fix: Fix): { label: string; detail: string } {
   if (fix.action === 'recorded') {
     const hidden = fix.redacted ? ` ${fix.redacted} secret ${fix.redacted === 1 ? 'value was' : 'values were'} blanked.` : '';
     const signed = fix.signed_in ? ' The request was signed in, so check it holds nothing private.' : '';
-    return { label: 'Use the recorded server answer', detail: `What ${fix.endpoint} returned in your recording, built into the script.${hidden}${signed}` };
+    const lacks = fix.lacks.length ? ` Your ZIP’s copy has fields this answer lacks: ${fix.lacks.join(', ')}.` : '';
+    return { label: 'Use the recorded server answer', detail: `What ${fix.endpoint} returned in your recording, built into the script.${hidden}${signed}${lacks}` };
   }
   if (fix.action === 'point') return { label: `Use ${fix.target.split('/').pop() ?? fix.target}`, detail: `Already in the ZIP, at ${fix.target}` };
   if (fix.action === 'embed') return { label: `Build in ${fix.file.split('/').pop() ?? fix.file}`, detail: `Copies ${fix.file} into the script, so it works from a folder` };

@@ -17,7 +17,9 @@ pub struct Receipt<'a> {
     /// Server answers built in from a browser recording, as `GET /path`.
     pub recovered_from_recording: Vec<String>,
     pub secret_like_values: usize,
-    pub secret_like_values_masked: bool,
+    pub secret_like_values_masked: usize,
+    /// Binary files, which the secret check does not read.
+    pub files_not_checked_for_secrets: &'a [String],
     /// Lets a copy of the ZIP be checked file by file. Not a signature.
     pub seal: &'a splint_seal::Seal,
     pub method: &'static str,
@@ -47,7 +49,8 @@ mod tests {
         let r = Receipt {
             recovered_from_recording: vec!["GET /api/a".into()],
             secret_like_values: 0,
-            secret_like_values_masked: false,
+            secret_like_values_masked: 0,
+            files_not_checked_for_secrets: &[],
             seal: &seal,
             schema: "demo-splint/receipt@2",
             source_sha256: "aa",

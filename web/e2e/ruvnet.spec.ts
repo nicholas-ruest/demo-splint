@@ -90,3 +90,21 @@ test('a copy is checked file by file against its receipt', async ({ page }) => {
   await expect(page.locator('#check-result')).toContainText('Changed: index.html');
   await expect(page.locator('#check-result')).toContainText(`Missing: Assets/${lost}`);
 });
+
+test('saved choices that used a recording restore once it is added again', async ({ page }) => {
+  const add = async () => {
+    await page.locator('#recover summary').click();
+    await page.locator('#har-sample').click();
+    await expect(page.locator('#recover-status')).toContainText('1 request');
+  };
+  await load(page);
+  await add();
+  await page.locator('.option', { hasText: 'Use the recorded server answer' }).first().click();
+  await page.reload();
+  await expect(page.locator('#ask h2')).toHaveText('3 choices to make');
+  await page.getByRole('button', { name: 'Restore them' }).click();
+  await expect(page.getByRole('alert')).toContainText('Add the same recording first');
+  await add();
+  await page.getByRole('button', { name: 'Restore them' }).click();
+  await expect(page.locator('#done')).toContainText('Your choices (1)');
+});

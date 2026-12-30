@@ -48,6 +48,9 @@ impl Session {
     pub fn mask_secrets(&mut self, mask: bool) {
         self.0.mask_secrets(mask);
     }
+    pub fn keep_secret(&mut self, id: usize, keep: bool) {
+        self.0.keep_secret(id, keep);
+    }
     /// Read a browser recording; returns the capture document to inventory.
     pub fn open_recording(&mut self, har: &[u8]) -> Result<String, JsError> {
         self.0.open_recording(har).map_err(js)

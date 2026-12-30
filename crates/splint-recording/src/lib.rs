@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 use url::Url;
 
 pub const MAX_HAR_BYTES: usize = 12 << 20;
-const MAX_ENTRIES: usize = 2000;
+const MAX_ENTRIES: usize = 5000;
+pub const REDACTION: &str = "REDACTED-BY-DEMO-SPLINT";
 const MAX_BODY: usize = 1 << 20;
 
 #[derive(Debug, PartialEq, thiserror::Error)]
@@ -19,6 +20,8 @@ pub enum RecordingError {
     TooLarge,
     #[error("this is not a HAR recording")]
     NotHar,
+    #[error("the recording holds more than 5000 requests; record only the demo")]
+    TooMany,
     #[error("the recording has no usable requests")]
     Empty,
     #[error("the endpoint list does not belong to this recording")]
@@ -39,6 +42,8 @@ struct Exchange {
 #[derive(Debug, Clone, Default)]
 pub struct Recording {
     exchanges: Vec<Exchange>,
+    /// Cookie, authorization and key values the recording itself carried.
+    credentials: Vec<String>,
 }
 
 /// What the inventory says about one group of requests.
@@ -48,7 +53,6 @@ struct Endpoint {
     method: String,
     path: String,
     request_ids: Vec<usize>,
-    observed_blocked: bool,
     auth: Auth,
 }
 #[derive(Debug, Deserialize)]
@@ -66,11 +70,15 @@ struct Inventory {
 pub struct Answer {
     /// The reference text in the demo that this answers.
     pub raw: String,
-    /// `GET /path` as the inventory groups it.
+    /// `GET server/path`, with the path as the inventory groups it.
     pub endpoint: String,
     /// The request was signed in, so the response may hold private data.
     pub signed_in: bool,
     pub body: String,
+    /// Values removed because the recording used them to sign in.
+    pub scrubbed: usize,
+    /// The ZIP's own copy of this data, if it has one, to compare shapes.
+    pub local: Option<String>,
 }
 
 fn headers(value: &serde_json::Value) -> BTreeMap<String, String> {
@@ -85,6 +93,41 @@ fn headers(value: &serde_json::Value) -> BTreeMap<String, String> {
             ))
         })
         .collect()
+}
+
+/// Values of at least this length are removed wherever a recorded answer repeats them.
+const MIN_CREDENTIAL: usize = 6;
+
+fn credentials(entry: &serde_json::Value) -> Vec<String> {
+    let mut out = Vec::new();
+    for side in ["request", "response"] {
+        for (name, value) in headers(&entry[side]) {
+            match name.as_str() {
+                "cookie" => out.extend(
+                    value
+                        .split(';')
+                        .filter_map(|p| p.split_once('='))
+                        .map(|(_, v)| v.trim().to_owned()),
+                ),
+                "set-cookie" => out.extend(
+                    value
+                        .lines()
+                        .filter_map(|l| l.split(';').next())
+                        .filter_map(|p| p.split_once('='))
+                        .map(|(_, v)| v.trim().to_owned()),
+                ),
+                _ if ["authorization", "token", "api-key", "apikey", "csrf"]
+                    .iter()
+                    .any(|k| name.contains(k)) =>
+                {
+                    out.extend(value.split_whitespace().last().map(str::to_owned));
+                }
+                _ => {}
+            }
+        }
+    }
+    out.retain(|v| v.len() >= MIN_CREDENTIAL);
+    out
 }
 
 fn exchange(entry: &serde_json::Value) -> Option<Exchange> {
@@ -126,15 +169,21 @@ impl Recording {
         let entries = value["log"]["entries"]
             .as_array()
             .ok_or(RecordingError::NotHar)?;
-        let exchanges: Vec<Exchange> = entries
-            .iter()
-            .take(MAX_ENTRIES)
-            .filter_map(exchange)
-            .collect();
+        if entries.len() > MAX_ENTRIES {
+            return Err(RecordingError::TooMany);
+        }
+        let exchanges: Vec<Exchange> = entries.iter().filter_map(exchange).collect();
         if exchanges.is_empty() {
             return Err(RecordingError::Empty);
         }
-        Ok(Self { exchanges })
+        let mut credentials: Vec<String> = entries.iter().flat_map(credentials).collect();
+        // Longest first, so one value inside another is not left half visible.
+        credentials.sort_by_key(|v| (std::cmp::Reverse(v.len()), v.clone()));
+        credentials.dedup();
+        Ok(Self {
+            exchanges,
+            credentials,
+        })
     }
 
     /// The capture document `inventoryCapture` reads. Ids are positions in this recording.
@@ -175,38 +224,53 @@ impl Recording {
             };
             // A relative address has no server of its own: match on path and query alone.
             let relative = address.host_str() == Some("bundle.invalid");
+            // Answers from two different servers cannot be told apart by a relative address.
+            let mut servers = std::collections::BTreeSet::new();
+            let mut found: Option<(usize, String, &Endpoint, &String)> = None;
             for endpoint in &inventory.endpoints {
-                if endpoint.method != "GET" || endpoint.observed_blocked {
+                if endpoint.method != "GET" {
                     continue;
                 }
-                let mut found = None;
                 for &id in &endpoint.request_ids {
                     let e = self.exchanges.get(id).ok_or(RecordingError::Inventory)?;
                     let same_server = relative
                         || (e.url.host_str() == address.host_str()
                             && e.url.port_or_known_default() == address.port_or_known_default());
-                    if same_server
-                        && e.url.path() == address.path()
-                        && e.url.query() == address.query()
-                        && (200..300).contains(&e.status)
-                    {
+                    let json = e
+                        .body
+                        .as_ref()
+                        .filter(|b| serde_json::from_str::<serde_json::Value>(b).is_ok());
+                    if let Some(body) = json.filter(|_| {
+                        same_server
+                            && e.url.path() == address.path()
+                            && e.url.query() == address.query()
+                            && (200..300).contains(&e.status)
+                    }) {
+                        let server = e.url.origin().ascii_serialization();
+                        servers.insert(server.clone());
                         // The latest recorded answer wins.
-                        found = e
-                            .body
-                            .as_ref()
-                            .filter(|b| serde_json::from_str::<serde_json::Value>(b).is_ok())
-                            .or(found);
+                        if found.as_ref().is_none_or(|(at, ..)| *at < id) {
+                            found = Some((id, server, endpoint, body));
+                        }
                     }
                 }
-                if let Some(body) = found {
-                    if !out.iter().any(|a| &a.raw == raw) {
-                        out.push(Answer {
-                            raw: raw.clone(),
-                            endpoint: format!("GET {}", endpoint.path),
-                            signed_in: endpoint.auth.observed,
-                            body: body.clone(),
-                        });
+            }
+            if let (1, Some((_, server, endpoint, body))) = (servers.len(), found) {
+                if !out.iter().any(|a| &a.raw == raw) {
+                    let mut body = body.clone();
+                    let mut scrubbed = 0;
+                    for secret in &self.credentials {
+                        scrubbed += body.matches(secret.as_str()).count();
+                        body = body.replace(secret.as_str(), REDACTION);
                     }
+                    out.push(Answer {
+                        raw: raw.clone(),
+                        endpoint: format!("GET {server}{}", endpoint.path),
+                        signed_in: endpoint.auth.observed,
+                        body,
+                        scrubbed,
+                        local: None,
+                    });
                 }
             }
         }
@@ -236,7 +300,7 @@ mod tests {
     }
     fn inventory(ids: &[usize]) -> String {
         serde_json::json!({"endpoints": [{"method": "GET", "path": "/api/a.json", "requestIds": ids,
-            "observedBlocked": false, "auth": {"observed": true}}]})
+            "auth": {"observed": true}}]})
         .to_string()
     }
     fn wanted(url: &str) -> Vec<(String, String)> {
@@ -272,6 +336,31 @@ mod tests {
             )
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn scrubs_the_recording_s_own_credentials_and_refuses_two_servers() {
+        let entry = |host: &str| {
+            serde_json::json!({"request": {"method": "GET", "url": format!("http://{host}/a"),
+                "headers": [{"name": "Cookie", "value": "sid=9f8e7d6c"}, {"name": "Authorization", "value": "Bearer abcdef123"}]},
+                "response": {"status": 200, "content": {"text": "{\"a\":\"9f8e7d6c\",\"b\":\"abcdef123\"}"}}})
+        };
+        let har = |entries: Vec<serde_json::Value>| {
+            Recording::parse(
+                &serde_json::json!({"log": {"entries": entries}})
+                    .to_string()
+                    .into_bytes(),
+            )
+            .unwrap()
+        };
+        let url = wanted("https://bundle.invalid/a");
+        let one = har(vec![entry("x.test")]);
+        let a = one.answers(&inventory(&[0]), &url).unwrap();
+        assert_eq!(a[0].scrubbed, 2);
+        assert!(!a[0].body.contains("9f8e7d6c") && !a[0].body.contains("abcdef123"));
+        assert_eq!(a[0].endpoint, "GET http://x.test/api/a.json");
+        let two = har(vec![entry("x.test"), entry("y.test")]);
+        assert!(two.answers(&inventory(&[0, 1]), &url).unwrap().is_empty());
     }
 
     #[test]

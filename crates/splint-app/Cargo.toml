@@ -33,6 +33,8 @@ splint-session = { path = "../splint-session", version = "0.1.0" }
 serde.workspace = true
 
 [dev-dependencies]
+splint-export = { path = "../splint-export" }
+splint-types = { path = "../splint-types" }
 zip.workspace = true
 splint-candidates = { path = "../splint-candidates" }
 splint-demand = { path = "../splint-demand" }

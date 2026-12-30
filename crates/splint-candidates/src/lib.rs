@@ -19,6 +19,8 @@ pub enum Fix {
         sha256: String,
         signed_in: bool,
         redacted: usize,
+        /// Field names the ZIP's copy of this data has and the recorded answer lacks.
+        lacks: Vec<String>,
     },
     /// Load a self-contained module script as a classic one, which a folder allows.
     Classic { target: String },

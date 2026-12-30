@@ -194,6 +194,28 @@ impl Workspace {
     pub fn export(&self) -> Result<(Vec<u8>, String), String> {
         let r = self.repaired()?;
         let bundle = self.review.release(&r.bundle)?;
+        // Masking changes bytes after the repair was checked, so check the released copy too.
+        let graph = splint_graph::build(&bundle);
+        let (mut steps, _) = replay(&bundle, &graph, &self.journey, &BTreeSet::new());
+        if let Some(broken) = steps
+            .iter()
+            .zip(&r.after)
+            .find(|(now, was)| was.truth == Truth::Works && now.truth != Truth::Works)
+        {
+            return Err(format!(
+                "masking would break the step \"{}\"; keep the value it needs",
+                broken.0.title
+            ));
+        }
+        for (step, was) in steps.iter_mut().zip(&r.after) {
+            // Keep "still open" as the screen shows it, and leave keys out of the receipt.
+            step.truth = was.truth;
+            step.blockers = was
+                .blockers
+                .iter()
+                .map(|b| extensions::without_query(b))
+                .collect();
+        }
         let zip = splint_export::write_zip(&bundle).map_err(|e| e.to_string())?;
         let repaired_sha = bundle.digest();
         let changed_files = bundle
@@ -202,19 +224,28 @@ impl Workspace {
             .filter(|(p, b)| self.source.files.get(*p) != Some(b))
             .map(|(p, _)| p.as_str().to_owned())
             .collect();
-        let hits = self.review.hits().len();
+        let hits = self.review.hits();
         let seal = splint_seal::seal(&bundle);
         let (receipt, _) = splint_receipt::render(&splint_receipt::Receipt {
             schema: "demo-splint/receipt@2",
             source_sha256: &self.source_sha,
             repaired_sha256: &repaired_sha,
             journey_origin: &self.journey.origin,
-            steps: &r.after,
+            steps: &steps,
             changed_files,
-            removed_dependencies: self.removed(),
+            removed_dependencies: self
+                .removed()
+                .iter()
+                .map(|id| extensions::without_query(id))
+                .collect(),
             recovered_from_recording: self.recovered(),
-            secret_like_values: hits,
-            secret_like_values_masked: hits > 0 && self.review.masking() == Some(true),
+            secret_like_values: hits.len(),
+            secret_like_values_masked: if self.review.masking() == Some(true) {
+                hits.iter().filter(|h| !h.kept).count()
+            } else {
+                0
+            },
+            files_not_checked_for_secrets: self.review.unread(),
             seal: &seal,
             method: "static replay with demand-driven repair questions",
             not_checked: splint_receipt::NOT_CHECKED,

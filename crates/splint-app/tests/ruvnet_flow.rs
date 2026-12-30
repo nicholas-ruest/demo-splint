@@ -22,7 +22,7 @@ fn har() -> Vec<u8> {
     .into_bytes()
 }
 fn inventory() -> &'static str {
-    r#"{"endpoints":[{"method":"GET","path":"/api/berths.json","requestIds":[0],"observedBlocked":false,"auth":{"observed":false}}]}"#
+    r#"{"endpoints":[{"method":"GET","path":"/api/berths.json","requestIds":[0],"auth":{"observed":false}}]}"#
 }
 fn recorded_option(w: &Workspace) -> Option<(String, Fix)> {
     w.view().unwrap().proposals.into_iter().find_map(|p| {
@@ -40,10 +40,13 @@ fn a_recorded_answer_is_offered_chosen_and_built_in() {
     w.open_recording(&har()).unwrap();
     let answers = w.recorded_answers(inventory()).unwrap();
     assert_eq!(answers[0].raw, URL);
-    let redacted =
-        serde_json::json!([{"raw": URL, "body": "[{\"berth\":9}]", "redacted": 0}]).to_string();
+    let redacted = serde_json::json!([{"raw": URL, "body": "[{\"berth\":9}]", "redacted": 0,
+        "shape": {"items": {"properties": {"berth": {}}}},
+        "local_shape": {"items": {"properties": {"berth": {}, "vessel": {}}}}}])
+    .to_string();
     assert_eq!(w.attach_answers(&redacted).unwrap(), 1);
     let (id, fix) = recorded_option(&w).unwrap();
+    assert!(matches!(&fix, Fix::Recorded { lacks, .. } if lacks == &["vessel"]));
     assert!(
         !w.view().unwrap().decided.contains_key(&id),
         "never automatic"
@@ -51,7 +54,7 @@ fn a_recorded_answer_is_offered_chosen_and_built_in() {
     w.decide(&id, fix).unwrap();
     clean(&mut w);
     let (zip, receipt) = w.export().unwrap();
-    assert!(receipt.contains("GET /api/berths.json"));
+    assert!(receipt.contains("GET http://localhost:8787/api/berths.json"));
     assert!(check_copy(&receipt, &zip).unwrap().intact());
 }
 
@@ -62,7 +65,8 @@ fn answers_the_recording_does_not_hold_are_refused() {
     assert!(w.open_recording(b"not a har").is_err());
     w.open_recording(&har()).unwrap();
     assert!(w.recorded_answers("{\"endpoints\":[]}").unwrap().is_empty());
-    let forged = serde_json::json!([{"raw": URL, "body": "[]", "redacted": 0}]).to_string();
+    let forged =
+        serde_json::json!([{"raw": URL, "body": "[]", "redacted": 0, "shape": {}}]).to_string();
     assert!(w.attach_answers(&forged).is_err());
     assert!(recorded_option(&w).is_none());
 }
@@ -80,7 +84,39 @@ fn secrets_block_the_export_until_decided() {
     assert!(w.export().unwrap_err().contains("decide"));
     w.mask_secrets(true);
     let (_, receipt) = w.export().unwrap();
-    assert!(receipt.contains("\"secret_like_values_masked\": true"));
+    assert!(receipt.contains("\"secret_like_values_masked\": 1"));
+}
+
+#[test]
+fn masking_that_would_break_a_step_is_refused_and_keys_stay_out_of_the_receipt() {
+    let mut files = splint_types::Bundle::default();
+    let name = "Ab3Cd4Ef5Gh6Ij7Kl8Mn9Op0Qr1St2Uv3Wx4Yz5Ab6Cd7";
+    for (path, body) in [
+        (
+            "index.html",
+            format!(
+                "<img src={name}><script src=\"https://m.example/j?key=SECRETKEY123\"></script>"
+            ),
+        ),
+        (name, "x".into()),
+    ] {
+        files.files.insert(
+            splint_types::BundlePath::new(path).unwrap(),
+            body.into_bytes(),
+        );
+    }
+    let mut w = Workspace::import(&splint_export::write_zip(&files).unwrap()).unwrap();
+    let id = w.view().unwrap().questions[0].clone();
+    w.decide(&id, Fix::Remove).unwrap();
+    clean(&mut w);
+    assert!(!w.export().unwrap().1.contains("SECRETKEY123"));
+    let verdicts: Vec<bool> = w.secret_candidates().iter().map(|v| *v == name).collect();
+    w.judge_secrets(verdicts).unwrap();
+    w.mask_secrets(true);
+    assert!(w.export().unwrap_err().contains("would break"));
+    let id = w.view().unwrap().secrets.hits[0].id;
+    w.keep_secret(id, true);
+    assert!(w.export().is_ok());
 }
 
 #[test]

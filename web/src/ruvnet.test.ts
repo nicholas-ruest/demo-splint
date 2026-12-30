@@ -48,9 +48,15 @@ describe('site-harness inventory', () => {
 
 describe('metaharness redaction', () => {
   it('removes secrets by key name and by value shape', () => {
-    const [out] = redactAnswers([{ raw: 'r', endpoint: 'GET /a', signed_in: false, body: JSON.stringify({ apiKey: 'x', note: fakeKey, berth: 4 }) }]);
+    const [out] = redactAnswers([{ raw: 'r', endpoint: 'GET /a', signed_in: false, scrubbed: 0, local: '[{"berth":1}]', body: JSON.stringify({ apiKey: 'x', note: fakeKey, berth: 4 }) }]);
     expect(out!.redacted).toBe(2);
     expect(JSON.parse(out!.body)).toEqual({ apiKey: REDACTION, note: REDACTION, berth: 4 });
+  });
+  it('leaves ordinary keys and exact numbers alone', () => {
+    const body = '{"sessions":[1],"secretary":"Ada","tokens_used":3,"id":9007199254740993}';
+    const [out] = redactAnswers([{ raw: 'r', endpoint: '', signed_in: false, body, scrubbed: 0, local: null }]);
+    expect(out!.body).toBe(body);
+    expect(out!.redacted).toBe(0);
   });
   it('flags a provider token and leaves ordinary identifiers alone', () => {
     const verdicts = JSON.parse(judge(JSON.stringify([fakeKey, 'a3839bd1315b83e09b828625ec38f827600fdb7b', 'assets/index-controls.js']))) as boolean[];

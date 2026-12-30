@@ -1,9 +1,10 @@
 import './style.css';
 import init, { Session } from './wasm/splint_wasm';
 import { choice, label, problem } from './copy';
-import { inventory, judge, redactAnswers, type Answer } from './ruvnet';
+import { judge } from './ruvnet';
+import { checkCopy, recover, showSecrets } from './panels';
 import { sampleRecording } from './sample-recording';
-import type { Check, Fix, Step, View } from './types';
+import type { Fix, Step, View } from './types';
 
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''): HTMLElementTagNameMap[K] => {
@@ -15,6 +16,7 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''
 const frame = el<HTMLIFrameElement>('preview');
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_RECORDING = 12 * 1024 * 1024;
+const MAX_COPY = 24 * 1024 * 1024;
 
 let session: Session | undefined;
 let view: View;
@@ -51,6 +53,8 @@ function notice(message: string, action?: { label: string; run: () => void }) {
 }
 
 function persist() {
+  // Do not overwrite saved choices that are still waiting for their recording.
+  if (resumable?.includes('"recorded"')) return;
   try {
     // With every choice undone there is nothing to offer to restore.
     if (Object.keys(read().decided).length === 0) localStorage.removeItem(key());
@@ -89,21 +93,28 @@ function open(bytes: Uint8Array, label: string) {
     resumable = null;
   }
   if (resumable && !resumable.includes('"Decided"')) resumable = null;
-  if (resumable) {
-    notice('You made repair choices on this demo earlier.', {
-      label: 'Restore them',
-      run: () => {
-        try {
-          session!.restore(resumable!);
-          el('notice').hidden = true;
-          refresh();
-        } catch (error) {
-          notice(`Those choices could not be restored: ${(error as Error).message}. Choices that used a recording need the same recording added first.`);
-        }
-      },
-    });
-  }
+  offerRestore();
   render();
+}
+
+/** A choice that used a recording can only come back once the same recording has been added. */
+function offerRestore() {
+  if (!resumable) return;
+  notice('You made repair choices on this demo earlier.', {
+    label: 'Restore them',
+    run: () => {
+      try {
+        session!.restore(resumable!);
+        resumable = null;
+        el('notice').hidden = true;
+        refresh();
+      } catch (error) {
+        offerRestore();
+        const why = resumable!.includes('"recorded"') ? ' Add the same recording first, then restore.' : '';
+        el('notice').querySelector('span')!.textContent = `Those choices could not be restored: ${(error as Error).message}.${why}`;
+      }
+    },
+  });
 }
 
 function refresh() {
@@ -305,67 +316,6 @@ function panel() {
   done.replaceChildren(...extra);
 }
 
-function secrets() {
-  const box = el('secrets');
-  const { hits, mask } = view.secrets;
-  box.hidden = hits.length === 0;
-  if (box.hidden) return;
-  box.querySelector('h3')!.textContent = `${hits.length} ${hits.length === 1 ? 'value looks' : 'values look'} like a secret`;
-  box.querySelector('ul')!.replaceChildren(
-    ...hits.slice(0, 20).map((h) => make('li', `${h.file}, line ${h.line}: ${h.preview}${h.embedded ? ' (inside built-in data)' : ''}`)),
-    ...(hits.length > 20 ? [make('li', `and ${hits.length - 20} more`)] : []),
-  );
-  el('mask').setAttribute('aria-pressed', String(mask === true));
-  el('ship').setAttribute('aria-pressed', String(mask === false));
-}
-
-/** site-harness catalogues the recording, metaharness blanks secrets, Rust decides what is offered. */
-function recover(bytes: Uint8Array, source: string) {
-  const status = el('recover-status');
-  try {
-    const capture = session!.open_recording(bytes);
-    const answers = JSON.parse(session!.recorded_answers(inventory(capture))) as Answer[];
-    const offered = session!.attach_answers(JSON.stringify(redactAnswers(answers)));
-    status.textContent = offered
-      ? `${source}: ${offered} ${offered === 1 ? 'request can' : 'requests can'} now use the recorded answer. Choose it above, or under the step it affects.`
-      : `${source}: no successful JSON answer in it matches a request this demo still needs.`;
-    refresh();
-  } catch (error) {
-    status.textContent = `Could not use ${source}: ${(error as Error).message}. Nothing changed.`;
-  }
-}
-
-/** Recorded answers for requests that are not currently being asked about are offered as swaps. */
-function recordedChoices(): HTMLElement[] {
-  return view.proposals.flatMap((p) => {
-    const fix = p.options.find((o) => o.action === 'recorded');
-    if (!fix || view.decided[p.finding.id]?.action === 'recorded' || view.questions.includes(p.finding.id)) return [];
-    const b = make('button', '', 'option');
-    b.type = 'button';
-    const { label, detail } = choice(fix);
-    b.append(make('strong', label), make('span', `${p.finding.file}: ${detail}`));
-    b.onclick = () => decide(p.finding.id, fix);
-    return [b];
-  });
-}
-
-function checkCopy(receipt: string, zip: Uint8Array) {
-  const out = el('check-result');
-  try {
-    const r = JSON.parse(Session.check_copy(receipt, zip)) as Check;
-    const intact = !r.changed.length && !r.missing.length && !r.added.length;
-    const rows = [['Changed', r.changed], ['Missing', r.missing], ['Added', r.added]] as const;
-    out.replaceChildren(
-      make('p', intact ? `All ${r.matching} files match seal ${r.code}.` : `This copy does not match seal ${r.code}.`, 'problem'),
-      ...rows.filter(([, files]) => files.length).map(([what, files]) => make('p', `${what}: ${files.join(', ')}`)),
-    );
-    out.dataset.intact = String(intact);
-  } catch (error) {
-    out.replaceChildren(make('p', `Could not check: ${(error as Error).message}.`));
-    delete out.dataset.intact;
-  }
-}
-
 function render() {
   const broken = view.before.filter((s) => s.truth !== 'Works').length;
   el('bundle').textContent = `${name} · ${view.files} files · ${broken ? `${broken} of ${view.before.length} steps failed as received` : `all ${view.before.length} steps loaded as received`} · path ${view.journey_origin === 'authored' ? 'from demo-journey.json' : 'followed from links'}`;
@@ -374,7 +324,10 @@ function render() {
   el<HTMLButtonElement>('undo').disabled = Object.keys(view.decided).length === 0;
   el('as-received').setAttribute('aria-pressed', String(!repaired));
   el('repaired').setAttribute('aria-pressed', String(repaired));
-  secrets();
+  showSecrets(view, (id, keep) => {
+    session!.keep_secret(id, keep);
+    refresh();
+  });
   reel();
   show(step);
 }
@@ -407,6 +360,12 @@ function download(data: BlobPart, type: string, file: string) {
   window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+function addRecording(bytes: Uint8Array, source: string) {
+  if (!recover(session!, bytes, source)) return;
+  refresh();
+  offerRestore();
+}
+
 async function main() {
   await init();
   const loadSample = () => {
@@ -430,9 +389,9 @@ async function main() {
     input.value = '';
     if (!file) return;
     if (file.size > MAX_RECORDING) return void (el('recover-status').textContent = `${file.name} is over the 12 MB limit.`);
-    recover(new Uint8Array(await file.arrayBuffer()), file.name);
+    addRecording(new Uint8Array(await file.arrayBuffer()), file.name);
   };
-  el('har-sample').onclick = () => recover(sampleRecording(), 'Sample recording');
+  el('har-sample').onclick = () => addRecording(sampleRecording(), 'Sample recording');
   el<HTMLInputElement>('check').onchange = async (event) => {
     const input = event.target as HTMLInputElement;
     const files = [...(input.files ?? [])];
@@ -440,7 +399,7 @@ async function main() {
     const zip = files.find((f) => f.name.toLowerCase().endsWith('.zip'));
     const chosen = files.find((f) => f.name.toLowerCase().endsWith('.json'));
     const receipt = chosen ? await chosen.text() : lastReceipt;
-    if (!zip || !receipt || zip.size > MAX_BYTES) return void el('check-result').replaceChildren(make('p', 'Choose a ZIP under 8 MB and its receipt.'));
+    if (!zip || !receipt || zip.size > MAX_COPY) return void el('check-result').replaceChildren(make('p', 'Choose a ZIP under 24 MB and its receipt.'));
     checkCopy(receipt, new Uint8Array(await zip.arrayBuffer()));
   };
   for (const [id, mask] of [['mask', true], ['ship', false]] as const) {
