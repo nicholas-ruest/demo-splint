@@ -16,7 +16,7 @@ const FILES: &[(&str, &[u8])] = files![
     "js/berths.js",
     "data/berths.json",
     "Assets/chart.svg",
-    "Assets/mark.svg",
+    "Assets/mark.svg", "Assets/plan.svg",
     "Assets/horn.wav",
     "vendor/tide-chart-2.js",
 ];
