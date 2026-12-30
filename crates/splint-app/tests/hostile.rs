@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 fn workspace(files: &[(&str, String)]) -> Workspace {
     let mut b = Bundle::default();
     for (n, body) in files {
-        b.files.insert(BundlePath::new(n).unwrap(), body.clone().into_bytes());
+        b.files
+            .insert(BundlePath::new(n).unwrap(), body.clone().into_bytes());
     }
     Workspace::import(&splint_export::write_zip(&b).unwrap()).unwrap()
 }
@@ -14,7 +15,11 @@ fn workspace(files: &[(&str, String)]) -> Workspace {
 fn bounded(w: &Workspace) {
     let start = Instant::now();
     let _ = w.preview(0, true);
-    assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
+    assert!(
+        start.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        start.elapsed()
+    );
 }
 
 #[test]
@@ -30,14 +35,20 @@ fn chained_stylesheets_do_not_expand_exponentially() {
 
 #[test]
 fn thousands_of_uses_of_a_large_file_stop_at_the_budget() {
-    let w = workspace(&[("index.html", "<img src=a.svg>".repeat(3000)), ("a.svg", "x".repeat(2 << 20))]);
+    let w = workspace(&[
+        ("index.html", "<img src=a.svg>".repeat(3000)),
+        ("a.svg", "x".repeat(2 << 20)),
+    ]);
     assert!(w.preview(0, true).is_err());
     bounded(&w);
 }
 
 #[test]
 fn deeply_nested_script_is_reported_not_crashed() {
-    let w = workspace(&[("index.html", "<script src=a.js></script>".into()), ("a.js", "[".repeat(200_000))]);
+    let w = workspace(&[
+        ("index.html", "<script src=a.js></script>".into()),
+        ("a.js", "[".repeat(200_000)),
+    ]);
     let v = w.view().unwrap();
     assert_eq!(v.after[0].unchecked, ["a.js"]);
 }
