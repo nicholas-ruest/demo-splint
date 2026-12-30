@@ -27,6 +27,7 @@ splint-session = { path = "../splint-session", version = "0.1.0" }
 serde.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 zip.workspace = true
 splint-candidates = { path = "../splint-candidates" }
 splint-demand = { path = "../splint-demand" }
