@@ -11,6 +11,8 @@ pub enum Fix {
     Point { target: String },
     /// Build an existing file into the reference, so it also works from a folder.
     Embed { file: String },
+    /// Load a self-contained module script as a classic one, which a folder allows.
+    Classic { target: String },
     /// Delete the dependency (analytics, preconnect, optional widgets).
     Remove,
     /// Leave the reference as it is and accept the failure.
@@ -51,6 +53,28 @@ fn stem(name: &str) -> String {
 fn wanted_name(raw: &str) -> String {
     let path = raw.split(['?', '#']).next().unwrap_or(raw);
     path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned()
+}
+
+/// Offered only when the file is where the script tag says (capitals aside) and needs no module features.
+fn classic(bundle: &Bundle, finding: &Finding, local: Option<&BundlePath>) -> Option<Fix> {
+    if finding.kind != RefKind::ModuleScript {
+        return None;
+    }
+    let want = local?.as_str();
+    let mut same = bundle
+        .files
+        .keys()
+        .filter(|k| k.as_str().eq_ignore_ascii_case(want));
+    let first = same.next()?;
+    let found = bundle.files.contains_key(local?).then(|| local.cloned());
+    let target = match found.flatten() {
+        Some(exact) => exact,
+        None if same.next().is_none() => first.clone(),
+        None => return None,
+    };
+    splint_js::self_contained(bundle.text(&target)?).then(|| Fix::Classic {
+        target: relative(&finding.base, &target),
+    })
 }
 
 pub fn propose(bundle: &Bundle, finding: &Finding) -> Proposal {
@@ -95,21 +119,21 @@ pub fn propose(bundle: &Bundle, finding: &Finding) -> Proposal {
     }
     near.truncate(5);
     // Modules and workers are refused from a folder wherever they point.
-    if finding.kind == RefKind::Module {
+    let module = matches!(finding.kind, RefKind::Module | RefKind::ModuleScript);
+    if module {
         near.clear();
     }
     let mut options: Vec<Fix> = near.iter().map(|p| point(finding, p)).collect();
-    let exact = if finding.kind == RefKind::Module {
-        Vec::new()
-    } else {
-        exact
-    };
+    let classic = classic(bundle, finding, local.as_ref());
+    options.extend(classic.clone());
+    let exact = if module { Vec::new() } else { exact };
     let automatic = match (exact.as_slice(), finding.defect) {
         ([one], _) => Some(point(finding, one)),
         // Connection hints never carry content.
         (_, Defect::RemoteOnline) if finding.kind == RefKind::Hint => Some(Fix::Remove),
         _ => None,
     };
+    let automatic = automatic.or(classic);
     options.push(Fix::Remove);
     options.push(Fix::Keep);
     Proposal {

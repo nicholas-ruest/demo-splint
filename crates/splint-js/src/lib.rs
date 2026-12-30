@@ -3,7 +3,8 @@ use splint_types::{RawRef, RefKind};
 use std::collections::BTreeMap;
 use swc_common::{input::StringInput, BytePos, Spanned};
 use swc_ecma_ast::{
-    CallExpr, Callee, EsVersion, ExportAll, Expr, ImportDecl, Lit, NamedExport, NewExpr, Str, Tpl,
+    CallExpr, Callee, EsVersion, ExportAll, Expr, ImportDecl, Lit, MetaPropKind, NamedExport,
+    NewExpr, Str, Tpl,
 };
 use swc_ecma_parser::{lexer::Lexer, EsSyntax, Parser, Syntax};
 use swc_ecma_visit::{Visit, VisitWith};
@@ -27,6 +28,7 @@ impl Finder {
                 raw,
                 kind,
                 group: None,
+                cors: false,
             },
         });
     }
@@ -42,6 +44,7 @@ impl Finder {
                     raw,
                     kind,
                     group: None,
+                    cors: false,
                 },
             });
         }
@@ -144,6 +147,70 @@ fn too_deep(js: &str) -> bool {
     })
 }
 
+#[derive(Default)]
+struct ModuleOnly(bool);
+
+impl Visit for ModuleOnly {
+    fn visit_expr(&mut self, n: &Expr) {
+        match n {
+            // In a classic script `await` parses as a name, so it marks top-level await.
+            Expr::Ident(i) if &*i.sym == "await" => self.0 = true,
+            Expr::MetaProp(m) if m.kind == MetaPropKind::ImportMeta => self.0 = true,
+            Expr::Call(c) if matches!(c.callee, Callee::Import(_)) => self.0 = true,
+            _ => {}
+        }
+        n.visit_children_with(self);
+    }
+}
+
+/// The wrapper keeps what a module guarantees: its own scope and strict mode.
+pub fn wrap_classic(js: &str) -> String {
+    format!("(function () {{\n\"use strict\";\n{js}\n}})();\n")
+}
+
+fn parses_as_module(js: &str) -> bool {
+    let Ok(end) = u32::try_from(js.len() + 1) else {
+        return false;
+    };
+    let lexer = Lexer::new(
+        Syntax::Es(EsSyntax::default()),
+        EsVersion::latest(),
+        StringInput::new(js, BytePos(1), BytePos(end)),
+        None,
+    );
+    let mut parser = Parser::new_from(lexer);
+    parser.parse_module().is_ok() && parser.take_errors().is_empty()
+}
+
+/// Whether a module uses nothing that only a module can: no imports, exports,
+/// `import.meta` or top-level `await`. Such a file behaves the same as a classic script.
+pub fn self_contained(js: &str) -> bool {
+    // The file must be a valid module by itself, or wrapping it could change its structure.
+    if too_deep(js) || !parses_as_module(js) {
+        return false;
+    }
+    let wrapped = wrap_classic(js);
+    let Ok(end) = u32::try_from(wrapped.len() + 1) else {
+        return false;
+    };
+    let lexer = Lexer::new(
+        Syntax::Es(EsSyntax::default()),
+        EsVersion::latest(),
+        StringInput::new(&wrapped, BytePos(1), BytePos(end)),
+        None,
+    );
+    let mut parser = Parser::new_from(lexer);
+    let Ok(script) = parser.parse_script() else {
+        return false;
+    };
+    if !parser.take_errors().is_empty() {
+        return false;
+    }
+    let mut found = ModuleOnly::default();
+    script.visit_with(&mut found);
+    !found.0
+}
+
 /// `Err` means the script does not parse; callers surface it instead of guessing.
 pub fn scan(js: &str) -> Result<Vec<RawRef>, String> {
     Ok(hits(js)?.into_iter().map(|h| h.r).collect())
@@ -177,6 +244,27 @@ mod tests {
             r.iter().map(|r| r.raw.as_str()).collect::<Vec<_>>(),
             ["./a.js", "data/x.json", "./b.js", "w.js", "y.json"]
         );
+    }
+    #[test]
+    fn only_self_contained_modules_can_become_classic_scripts() {
+        for ok in [
+            "const a = 1; document.title = a;",
+            "async function f() { await fetch('x') } f(); // end",
+        ] {
+            assert!(self_contained(ok), "{ok}");
+        }
+        for no in [
+            "import a from './a.js'",
+            "export const a = 1",
+            "console.log(import.meta.url)",
+            "await fetch('x')",
+            "import('./b.js')",
+            "return 1 }) (); (function () {",
+            "with (a) {}",
+            "function (",
+        ] {
+            assert!(!self_contained(no), "accepted: {no}");
+        }
     }
     #[test]
     fn rewrites_and_reports_parse_errors() {

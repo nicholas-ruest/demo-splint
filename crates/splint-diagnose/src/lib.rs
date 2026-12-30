@@ -58,7 +58,12 @@ pub fn classify(bundle: &Bundle, edge: &Edge) -> Option<Defect> {
                 } else {
                     Defect::Missing
                 })
-            } else if matches!(edge.reference.kind, RefKind::Data | RefKind::Module) {
+            } else if edge.reference.cors
+                || matches!(
+                    edge.reference.kind,
+                    RefKind::Data | RefKind::Module | RefKind::ModuleScript
+                )
+            {
                 Some(Defect::NeedsServer)
             } else if *rooted {
                 Some(Defect::RootedPath)

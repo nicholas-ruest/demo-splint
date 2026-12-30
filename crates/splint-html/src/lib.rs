@@ -3,7 +3,7 @@ use lol_html::html_content::ContentType;
 use lol_html::{element, rewrite_str, text, RewriteStrSettings};
 use splint_types::{RawRef, RefKind};
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Default, PartialEq)]
 pub struct HtmlScan {
@@ -18,7 +18,7 @@ fn attrs(tag: &str, rel: &str, kind_attr: &str) -> Vec<(&'static str, RefKind)> 
         "script" => vec![(
             "src",
             if module {
-                RefKind::Module
+                RefKind::ModuleScript
             } else {
                 RefKind::Script
             },
@@ -79,10 +79,18 @@ pub fn scan(html: &str) -> Result<HtmlScan, String> {
                 }),
                 element!(SELECTOR, |el| {
                     let tag = el.tag_name();
+                    let cors =
+                        matches!(tag.as_str(), "script" | "link" | "img" | "video" | "audio")
+                            && (el.has_attribute("crossorigin") || el.has_attribute("integrity"));
                     for (attr, kind) in kind_of(el) {
                         if let Some(raw) = el.get_attribute(attr) {
                             let group = (tag == "source").then(|| group.get()).filter(|g| *g > 0);
-                            refs.borrow_mut().push(RawRef { raw, kind, group });
+                            refs.borrow_mut().push(RawRef {
+                                raw,
+                                kind,
+                                group,
+                                cors,
+                            });
                         }
                     }
                     Ok(())
@@ -93,6 +101,7 @@ pub fn scan(html: &str) -> Result<HtmlScan, String> {
                             raw: url.to_owned(),
                             kind: RefKind::Image,
                             group: None,
+                            cors: false,
                         });
                     }
                     Ok(())
@@ -239,6 +248,33 @@ pub fn rewrite(
     )
     .map_err(|e| e.to_string());
     out
+}
+
+/// Turns the named module scripts into deferred classic scripts, which keeps their run order.
+pub fn classic_scripts(html: &str, sources: &BTreeSet<String>) -> Result<String, String> {
+    rewrite_str(
+        html,
+        RewriteStrSettings {
+            element_content_handlers: vec![element!("script[src]", |el| {
+                let module = el
+                    .get_attribute("type")
+                    .is_some_and(|t| t.eq_ignore_ascii_case("module"));
+                if module
+                    && el
+                        .get_attribute("src")
+                        .is_some_and(|s| sources.contains(&s))
+                {
+                    el.remove_attribute("type");
+                    el.remove_attribute("crossorigin");
+                    el.remove_attribute("integrity");
+                    el.set_attribute("defer", "")?;
+                }
+                Ok(())
+            })],
+            ..RewriteStrSettings::default()
+        },
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// For previews: links do nothing and the page cannot schedule its own navigation.

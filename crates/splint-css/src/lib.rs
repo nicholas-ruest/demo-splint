@@ -45,6 +45,7 @@ fn walk(p: &mut Parser<'_, '_>, hits: &mut Vec<Hit>, font: bool, group: &mut u32
                         raw: u.to_string(),
                         kind,
                         group: grp,
+                        cors: false,
                     },
                 });
                 import = false;
@@ -58,6 +59,7 @@ fn walk(p: &mut Parser<'_, '_>, hits: &mut Vec<Hit>, font: bool, group: &mut u32
                         raw: s.to_string(),
                         kind,
                         group: grp,
+                        cors: false,
                     },
                 });
                 import = false;
@@ -78,6 +80,7 @@ fn walk(p: &mut Parser<'_, '_>, hits: &mut Vec<Hit>, font: bool, group: &mut u32
                             raw,
                             kind,
                             group: grp,
+                            cors: false,
                         },
                     });
                 }

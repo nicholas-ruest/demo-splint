@@ -252,7 +252,7 @@ function panel() {
   } else if (fine === total) {
     const removed = view.removed.length;
     ask.replaceChildren(
-      make('h2', `All ${total} steps load offline`),
+      make('h2', total === 1 ? 'The demo step loads offline' : `All ${total} steps load offline`),
       make('p', `Replay the demo once to check it, then export.${removed ? ` ${removed} ${removed === 1 ? 'dependency was' : 'dependencies were'} removed, so check those features by hand.` : ''}`, 'problem'),
       replayButton(),
     );

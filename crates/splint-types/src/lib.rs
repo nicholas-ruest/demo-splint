@@ -87,6 +87,8 @@ pub enum RefKind {
     Data,
     /// ES modules and workers: browsers refuse them for pages opened from a folder.
     Module,
+    /// `<script type=module src>`: the one module form that can become a classic script.
+    ModuleScript,
     Navigation,
     Hint,
 }
@@ -98,6 +100,8 @@ pub struct RawRef {
     pub kind: RefKind,
     /// References sharing a group are alternatives: any one satisfies the page.
     pub group: Option<u32>,
+    /// Carries `crossorigin` or `integrity`, which browsers enforce and a folder cannot satisfy.
+    pub cors: bool,
 }
 
 #[cfg(test)]

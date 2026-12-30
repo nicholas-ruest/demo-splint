@@ -1044,6 +1044,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "splint-diagnose",
+ "splint-js",
  "splint-path",
  "splint-types",
 ]
@@ -1158,6 +1159,7 @@ dependencies = [
  "splint-graph",
  "splint-html",
  "splint-js",
+ "splint-path",
  "splint-types",
 ]
 

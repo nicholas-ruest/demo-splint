@@ -1,8 +1,9 @@
 //! Apply accepted repairs to a copy. Invariant: the source bundle is never mutated.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use splint_candidates::{Fix, Proposal};
+use splint_path::{resolve, Target};
 use splint_types::{Bundle, BundlePath};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub type Changes = BTreeMap<BundlePath, BTreeMap<String, Option<String>>>;
 
@@ -20,6 +21,7 @@ pub fn changes(
                 Some(url) => Some(url),
                 None => continue,
             },
+            Some(Fix::Classic { target }) => Some(target.clone()),
             Some(Fix::Remove) => None,
             Some(Fix::Keep) | None => continue,
         };
@@ -43,8 +45,33 @@ fn embed(source: &Bundle, file: &str) -> Option<String> {
     ))
 }
 
+/// Module scripts to convert: the tags to change in each page, and the files to wrap.
+#[derive(Debug, Default, PartialEq)]
+pub struct Classic {
+    pub tags: BTreeMap<BundlePath, BTreeSet<String>>,
+    pub files: BTreeSet<BundlePath>,
+}
+
+pub fn classic(proposals: &[Proposal], choices: &BTreeMap<String, Fix>) -> Classic {
+    let mut out = Classic::default();
+    for p in proposals {
+        let fix = choices.get(&p.finding.id).or(p.automatic.as_ref());
+        let Some(Fix::Classic { target }) = fix else {
+            continue;
+        };
+        if let Target::Local { path, .. } = resolve(&p.finding.base, target) {
+            out.files.insert(path);
+            out.tags
+                .entry(p.finding.file.clone())
+                .or_default()
+                .insert(target.clone());
+        }
+    }
+    out
+}
+
 /// Returns the repaired copy, or the first file that could not be rewritten.
-pub fn apply(source: &Bundle, changes: &Changes) -> Result<Bundle, String> {
+pub fn apply(source: &Bundle, changes: &Changes, classic: &Classic) -> Result<Bundle, String> {
     let mut out = source.clone();
     for (file, map) in changes {
         let fail = |e: String| format!("{}: {e}", file.as_str());
@@ -59,6 +86,20 @@ pub fn apply(source: &Bundle, changes: &Changes) -> Result<Bundle, String> {
         };
         out.files.insert(file.clone(), new.into_bytes());
     }
+    // Tags are matched by their repaired address, so this runs after the rewrites above.
+    for (page, sources) in &classic.tags {
+        let fail = |e: String| format!("{}: {e}", page.as_str());
+        let text = out.text(page).ok_or_else(|| fail("not text".into()))?;
+        let new = splint_html::classic_scripts(text, sources).map_err(fail)?;
+        out.files.insert(page.clone(), new.into_bytes());
+    }
+    for file in &classic.files {
+        let text = out
+            .text(file)
+            .ok_or_else(|| format!("{}: not text", file.as_str()))?;
+        let new = splint_js::wrap_classic(text);
+        out.files.insert(file.clone(), new.into_bytes());
+    }
     Ok(out)
 }
 
@@ -66,6 +107,48 @@ pub fn apply(source: &Bundle, changes: &Changes) -> Result<Bundle, String> {
 mod tests {
     use super::*;
     use splint_candidates::propose;
+
+    #[test]
+    fn a_default_bundler_build_becomes_openable_from_a_folder() {
+        let p = |s: &str| BundlePath::new(s).unwrap();
+        let mut source = Bundle::default();
+        source.files.insert(
+            p("index.html"),
+            b"<script type=\"module\" crossorigin src=\"/assets/app.js\"></script><link rel=\"stylesheet\" crossorigin href=\"./assets/app.css\">".to_vec(),
+        );
+        source
+            .files
+            .insert(p("assets/app.js"), b"const a = 1;".to_vec());
+        source.files.insert(p("assets/app.css"), b"b{}".to_vec());
+        let graph = splint_graph::build(&source);
+        let proposals: Vec<_> = splint_diagnose::diagnose(&source, &graph)
+            .iter()
+            .map(|f| propose(&source, f))
+            .collect();
+        assert_eq!(proposals.len(), 2);
+        let none = BTreeMap::new();
+        let fixed = apply(
+            &source,
+            &changes(&source, &proposals, &none),
+            &classic(&proposals, &none),
+        )
+        .unwrap();
+        let html = fixed.text(&p("index.html")).unwrap();
+        assert!(
+            !html.contains("module") && !html.contains("crossorigin"),
+            "{html}"
+        );
+        assert!(
+            html.contains("src=\"assets/app.js\"") && html.contains("defer"),
+            "{html}"
+        );
+        assert!(fixed
+            .text(&p("assets/app.js"))
+            .unwrap()
+            .starts_with("(function () {\n\"use strict\";"));
+        let clean = splint_graph::build(&fixed);
+        assert!(splint_diagnose::diagnose(&fixed, &clean).is_empty());
+    }
 
     #[test]
     fn repairs_a_copy_and_leaves_the_upload_untouched() {
@@ -86,7 +169,13 @@ mod tests {
             .iter()
             .map(|f| propose(&source, f))
             .collect();
-        let fixed = apply(&source, &changes(&source, &proposals, &BTreeMap::new())).unwrap();
+        let none = BTreeMap::new();
+        let fixed = apply(
+            &source,
+            &changes(&source, &proposals, &none),
+            &classic(&proposals, &none),
+        )
+        .unwrap();
         assert_eq!(source, original);
         assert_eq!(
             fixed.text(&p("app.js")),

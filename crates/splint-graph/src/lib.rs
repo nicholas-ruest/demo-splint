@@ -87,7 +87,8 @@ pub fn build(bundle: &Bundle) -> Graph {
     // First page that includes a script decides where its fetches resolve from.
     let mut pages = BTreeMap::new();
     for (file, refs) in raw.iter().filter(|(f, _)| f.extension().starts_with("htm")) {
-        for r in refs.iter().filter(|r| r.kind == RefKind::Script) {
+        let scripts = [RefKind::Script, RefKind::ModuleScript];
+        for r in refs.iter().filter(|r| scripts.contains(&r.kind)) {
             if let Target::Local { path, .. } = resolve(file, &r.raw) {
                 pages.entry(path).or_insert_with(|| file.clone());
             }
