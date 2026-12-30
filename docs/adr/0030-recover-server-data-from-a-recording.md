@@ -16,7 +16,7 @@ user to paste JSON by hand.
 Use `inventoryCapture` from `ruvnet/site-harness` (vendored at `80a4bef8`) to group, template and
 describe the recorded endpoints, including whether a request was signed in. Rust converts HAR to the
 library's capture format and offers only successful JSON answers for endpoints the inventory lists.
-The library's `inferSchema` also compares the answer with the ZIP's own copy of the same data, and the option names fields the recording lacks. Cookie, authorization and key values the recording carried are removed wherever an answer repeats them. A relative address answered by two different servers is not recovered. The answer is offered, never applied automatically. No capture, replay or MCP code is included.
+The library's `inferSchema` also compares the answer with the ZIP's own copy of the same data, and the option names fields the recording lacks. Values of eight or more characters from sign-in cookies and headers (by name, or long opaque cookie values) are removed wherever a text value in an answer repeats them; shorter ones are left. Blanking re-serializes the answer, which can round very large numbers. A relative address answered by two different servers is not recovered. The answer is offered, never applied automatically. No capture, replay or MCP code is included.
 
 ## Consequences
 URL matching is our own Rust; the library contributes the endpoint grouping, the sign-in observation and the shapes.

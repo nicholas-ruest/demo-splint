@@ -95,39 +95,76 @@ fn headers(value: &serde_json::Value) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// Values of at least this length are removed wherever a recorded answer repeats them.
-const MIN_CREDENTIAL: usize = 6;
+/// Shorter values are too likely to be ordinary words or numbers.
+const MIN_CREDENTIAL: usize = 8;
+
+/// Whether a cookie or header of this name signs a request in.
+fn signs_in(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [
+        "auth", "token", "session", "sid", "jwt", "csrf", "api-key", "apikey", "secret",
+    ]
+    .iter()
+    .any(|k| name.contains(k))
+}
+
+/// Long mixed letters and digits: an identifier nobody types, whatever the cookie is called.
+fn opaque(value: &str) -> bool {
+    value.len() >= 16
+        && value.bytes().any(|b| b.is_ascii_digit())
+        && value.bytes().any(|b| b.is_ascii_alphabetic())
+}
 
 fn credentials(entry: &serde_json::Value) -> Vec<String> {
     let mut out = Vec::new();
+    let mut cookie = |pair: &str| {
+        if let Some((name, value)) = pair.split_once('=') {
+            let value = value.trim();
+            if signs_in(name.trim()) || opaque(value) {
+                out.push(value.to_owned());
+            }
+        }
+    };
+    let mut others = Vec::new();
     for side in ["request", "response"] {
         for (name, value) in headers(&entry[side]) {
             match name.as_str() {
-                "cookie" => out.extend(
-                    value
-                        .split(';')
-                        .filter_map(|p| p.split_once('='))
-                        .map(|(_, v)| v.trim().to_owned()),
-                ),
-                "set-cookie" => out.extend(
-                    value
-                        .lines()
-                        .filter_map(|l| l.split(';').next())
-                        .filter_map(|p| p.split_once('='))
-                        .map(|(_, v)| v.trim().to_owned()),
-                ),
-                _ if ["authorization", "token", "api-key", "apikey", "csrf"]
-                    .iter()
-                    .any(|k| name.contains(k)) =>
-                {
-                    out.extend(value.split_whitespace().last().map(str::to_owned));
+                "cookie" => value.split(';').for_each(&mut cookie),
+                "set-cookie" => value
+                    .lines()
+                    .filter_map(|l| l.split(';').next())
+                    .for_each(&mut cookie),
+                _ if signs_in(&name) => {
+                    others.extend(value.split_whitespace().last().map(str::to_owned));
                 }
                 _ => {}
             }
         }
     }
+    out.extend(others);
     out.retain(|v| v.len() >= MIN_CREDENTIAL);
     out
+}
+
+/// Remove credentials from the text values and names inside a JSON document, so it stays valid.
+fn scrub(value: &mut serde_json::Value, secrets: &[String]) -> usize {
+    use serde_json::Value;
+    match value {
+        Value::String(text) => {
+            let mut found = 0;
+            for secret in secrets {
+                let n = text.matches(secret.as_str()).count();
+                if n > 0 {
+                    found += n;
+                    *text = text.replace(secret.as_str(), REDACTION);
+                }
+            }
+            found
+        }
+        Value::Array(items) => items.iter_mut().map(|v| scrub(v, secrets)).sum(),
+        Value::Object(map) => map.values_mut().map(|v| scrub(v, secrets)).sum(),
+        _ => 0,
+    }
 }
 
 fn exchange(entry: &serde_json::Value) -> Option<Exchange> {
@@ -257,12 +294,15 @@ impl Recording {
             }
             if let (1, Some((_, server, endpoint, body))) = (servers.len(), found) {
                 if !out.iter().any(|a| &a.raw == raw) {
-                    let mut body = body.clone();
-                    let mut scrubbed = 0;
-                    for secret in &self.credentials {
-                        scrubbed += body.matches(secret.as_str()).count();
-                        body = body.replace(secret.as_str(), REDACTION);
-                    }
+                    let mut parsed: serde_json::Value =
+                        serde_json::from_str(body).map_err(|_| RecordingError::NotHar)?;
+                    let scrubbed = scrub(&mut parsed, &self.credentials);
+                    // An untouched answer keeps its exact text.
+                    let body = if scrubbed == 0 {
+                        body.clone()
+                    } else {
+                        parsed.to_string()
+                    };
                     out.push(Answer {
                         raw: raw.clone(),
                         endpoint: format!("GET {server}{}", endpoint.path),
@@ -342,8 +382,8 @@ mod tests {
     fn scrubs_the_recording_s_own_credentials_and_refuses_two_servers() {
         let entry = |host: &str| {
             serde_json::json!({"request": {"method": "GET", "url": format!("http://{host}/a"),
-                "headers": [{"name": "Cookie", "value": "sid=9f8e7d6c"}, {"name": "Authorization", "value": "Bearer abcdef123"}]},
-                "response": {"status": 200, "content": {"text": "{\"a\":\"9f8e7d6c\",\"b\":\"abcdef123\"}"}}})
+                "headers": [{"name": "Cookie", "value": "sid=9f8e7d6c; view=London-berths; uid=10485760"}, {"name": "Authorization", "value": "Bearer abcdef123"}, {"name": "X-Session-Id", "value": "zz11yy22"}]},
+                "response": {"status": 200, "content": {"text": "{\"a\":\"9f8e7d6c\",\"b\":\"abcdef123\",\"c\":\"zz11yy22\",\"town\":\"London-berths\",\"bytes\":10485760}"}}})
         };
         let har = |entries: Vec<serde_json::Value>| {
             Recording::parse(
@@ -356,8 +396,13 @@ mod tests {
         let url = wanted("https://bundle.invalid/a");
         let one = har(vec![entry("x.test")]);
         let a = one.answers(&inventory(&[0]), &url).unwrap();
-        assert_eq!(a[0].scrubbed, 2);
-        assert!(!a[0].body.contains("9f8e7d6c") && !a[0].body.contains("abcdef123"));
+        assert_eq!(a[0].scrubbed, 3);
+        assert!(a[0].body.contains("London-berths") && a[0].body.contains("10485760"));
+        assert!(
+            !a[0].body.contains("zz11yy22")
+                && !a[0].body.contains("9f8e7d6c")
+                && !a[0].body.contains("abcdef123")
+        );
         assert_eq!(a[0].endpoint, "GET http://x.test/api/a.json");
         let two = har(vec![entry("x.test"), entry("y.test")]);
         assert!(two.answers(&inventory(&[0, 1]), &url).unwrap().is_empty());

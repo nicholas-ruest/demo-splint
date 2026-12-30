@@ -9,7 +9,7 @@ const scope = globalThis as unknown as { Buffer?: { byteLength(text: string): nu
 scope.Buffer ??= { byteLength: (text) => new TextEncoder().encode(text).length };
 
 // Whole endings only: `sessions`, `secretary` and `tokens_used` are ordinary demo data.
-const SENSITIVE_KEY = /(cookie|authorization|password|passwd|pwd|secret|token|credentials?|csrf|api[_-]?key|private[_-]?key|session[_-]?(id|key))$/i;
+const SENSITIVE_KEY = /(cookies?|authorization|passwords?|passwd|pwd|secrets?|tokens?|credentials?|csrf|api[_-]?key|private[_-]?key|session[_-]?(id|key))$/i;
 export const REDACTION = 'REDACTED-BY-DEMO-SPLINT';
 
 export interface Answer { raw: string; endpoint: string; signed_in: boolean; body: string; scrubbed: number; local: string | null }

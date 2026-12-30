@@ -91,6 +91,9 @@ fn secrets_block_the_export_until_decided() {
 fn masking_that_would_break_a_step_is_refused_and_keys_stay_out_of_the_receipt() {
     let mut files = splint_types::Bundle::default();
     let name = "Ab3Cd4Ef5Gh6Ij7Kl8Mn9Op0Qr1St2Uv3Wx4Yz5Ab6Cd7";
+    // Percent-encoded, so it is not recognised as this file's own name.
+    let written = format!("{name}%20x");
+    let file = format!("{name} x");
     for (path, body) in [
         (
             "index.html",
@@ -98,7 +101,7 @@ fn masking_that_would_break_a_step_is_refused_and_keys_stay_out_of_the_receipt()
                 "<img src={name}><script src=\"https://m.example/j?key=SECRETKEY123\"></script>"
             ),
         ),
-        (name, "x".into()),
+        (file.as_str(), "x".into()),
     ] {
         files.files.insert(
             splint_types::BundlePath::new(path).unwrap(),
@@ -110,7 +113,11 @@ fn masking_that_would_break_a_step_is_refused_and_keys_stay_out_of_the_receipt()
     w.decide(&id, Fix::Remove).unwrap();
     clean(&mut w);
     assert!(!w.export().unwrap().1.contains("SECRETKEY123"));
-    let verdicts: Vec<bool> = w.secret_candidates().iter().map(|v| *v == name).collect();
+    let verdicts: Vec<bool> = w
+        .secret_candidates()
+        .iter()
+        .map(|v| *v == written)
+        .collect();
     w.judge_secrets(verdicts).unwrap();
     w.mask_secrets(true);
     assert!(w.export().unwrap_err().contains("would break"));

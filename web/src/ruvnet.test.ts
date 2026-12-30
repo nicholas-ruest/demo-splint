@@ -58,6 +58,11 @@ describe('metaharness redaction', () => {
     expect(out!.body).toBe(body);
     expect(out!.redacted).toBe(0);
   });
+  it('blanks plural secret names', () => {
+    const [out] = redactAnswers([{ raw: 'r', endpoint: '', signed_in: false, scrubbed: 0, local: null, body: '{"secrets":{"db":"hunter2"},"tokens":["a"]}' }]);
+    expect(out!.body).not.toContain('hunter2');
+    expect(out!.redacted).toBe(2);
+  });
   it('flags a provider token and leaves ordinary identifiers alone', () => {
     const verdicts = JSON.parse(judge(JSON.stringify([fakeKey, 'a3839bd1315b83e09b828625ec38f827600fdb7b', 'assets/index-controls.js']))) as boolean[];
     expect(verdicts).toEqual([true, false, false]);

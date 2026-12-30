@@ -18,7 +18,7 @@ export function showSecrets(view: View, keep: (id: number, keep: boolean) => voi
   if (box.hidden) return;
   box.querySelector('h3')!.textContent = `${hits.length} ${hits.length === 1 ? 'value looks' : 'values look'} like a secret`;
   box.querySelector('ul')!.replaceChildren(
-    ...hits.slice(0, 50).map((h) => {
+    ...hits.slice(0, 500).map((h) => {
       const row = make('li', `${h.file}, line ${h.line}: ${h.preview}${h.embedded ? ' (inside built-in data)' : ''} `);
       const label = make('label');
       const check = make('input');
@@ -29,7 +29,7 @@ export function showSecrets(view: View, keep: (id: number, keep: boolean) => voi
       row.append(label);
       return row;
     }),
-    ...(hits.length > 50 ? [make('li', `and ${hits.length - 50} more`)] : []),
+    ...(hits.length > 500 ? [make('li', `and ${hits.length - 500} more; ship them all or remove them from the demo`)] : []),
   );
   el('mask').setAttribute('aria-pressed', String(mask === true));
   el('ship').setAttribute('aria-pressed', String(mask === false));
@@ -44,7 +44,7 @@ export function recover(session: Session, bytes: Uint8Array, source: string): bo
     const offered = session.attach_answers(JSON.stringify(redactAnswers(answers)));
     status.textContent = offered
       ? `${source}: ${offered} ${offered === 1 ? 'request can' : 'requests can'} now use the recorded answer. Choose it above, or under the step it affects.`
-      : `${source}: no successful JSON answer in it matches a request this demo still needs.`;
+      : `${source}: no successful JSON answer in it matches a request this demo still needs (or two servers answered the same address).`;
     return true;
   } catch (error) {
     status.textContent = `Could not use ${source}: ${(error as Error).message}. Nothing changed.`;

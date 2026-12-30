@@ -22,6 +22,8 @@ pub struct SecretState {
     pub judged: bool,
     pub hits: Vec<Hit>,
     pub mask: Option<bool>,
+    /// Binary files, which are not read.
+    pub unread: Vec<String>,
 }
 
 /// An answer after the view ran it through the redactor.
@@ -44,10 +46,10 @@ fn fields(shape: &serde_json::Value) -> BTreeSet<&str> {
         .unwrap_or_default()
 }
 
-/// A finding id without its query string, which is where addresses carry keys.
+/// A finding id without its query or fragment, which is where addresses carry keys.
 pub(crate) fn without_query(id: &str) -> String {
-    match id.split_once('?') {
-        Some((head, _)) => format!("{head}?…"),
+    match id.find(['?', '#']) {
+        Some(at) => format!("{}…", &id[..=at]),
         None => id.to_owned(),
     }
 }
@@ -64,6 +66,7 @@ impl Workspace {
             judged: self.review.judged(),
             hits: self.review.hits(),
             mask: self.review.masking(),
+            unread: self.review.unread().to_vec(),
         }
     }
 

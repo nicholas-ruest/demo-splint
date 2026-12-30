@@ -53,8 +53,6 @@ function notice(message: string, action?: { label: string; run: () => void }) {
 }
 
 function persist() {
-  // Do not overwrite saved choices that are still waiting for their recording.
-  if (resumable?.includes('"recorded"')) return;
   try {
     // With every choice undone there is nothing to offer to restore.
     if (Object.keys(read().decided).length === 0) localStorage.removeItem(key());
@@ -221,6 +219,11 @@ function decide(id: string, fix: Fix) {
     return;
   }
   repaired = true;
+  // A new choice replaces any earlier session that was still waiting to be restored.
+  if (resumable) {
+    resumable = null;
+    el('notice').hidden = true;
+  }
   persist();
   view = read();
   // Stay on the step while it still needs you; otherwise move to the next one that does.
@@ -312,6 +315,7 @@ function panel() {
   if (yours.length) extra.push(group('Your choices', yours, true));
   if (automatic.length) extra.push(group('Fixed automatically', automatic, false));
   if (view.skippable) extra.push(make('p', `${view.skippable} unresolved ${view.skippable === 1 ? 'reference cannot' : 'references cannot'} change whether any step loads, so you are not asked about ${view.skippable === 1 ? 'it' : 'them'}.`, 'aside'));
+  if (view.secrets.unread.length) extra.push(make('p', `Not checked for secrets (binary): ${view.secrets.unread.join(', ')}`, 'aside'));
   for (const issue of view.issues) extra.push(make('p', `Not checked: ${issue.file}: ${issue.message}`, 'aside'));
   done.replaceChildren(...extra);
 }

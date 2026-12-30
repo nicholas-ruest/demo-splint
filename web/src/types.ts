@@ -19,5 +19,5 @@ export interface View {
   removed: string[];
   secrets: Secrets;
 }
-export interface Secrets { judged: boolean; hits: { id: number; kept: boolean; file: string; line: number; preview: string; embedded: boolean }[]; mask: boolean | null }
+export interface Secrets { judged: boolean; hits: { id: number; kept: boolean; file: string; line: number; preview: string; embedded: boolean }[]; mask: boolean | null; unread: string[] }
 export interface Check { code: string; matching: number; changed: string[]; missing: string[]; added: string[] }

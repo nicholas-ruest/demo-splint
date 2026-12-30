@@ -87,8 +87,11 @@ fn cut(file: &str, text: &str, embedded: bool, out: &mut Vec<Candidate>) {
             plain.split(splits).filter(|p| p.len() >= MIN).collect()
         };
         for value in values {
-            // Integrity digests and references to files are public by construction.
-            if !is_public(value) {
+            // Integrity digests are public by construction.
+            if !["sha256-", "sha384-", "sha512-"]
+                .iter()
+                .any(|p| value.starts_with(p))
+            {
                 out.push(Candidate {
                     file: file.to_owned(),
                     line: n + 1,
@@ -100,21 +103,18 @@ fn cut(file: &str, text: &str, embedded: bool, out: &mut Vec<Candidate>) {
     }
 }
 
-fn is_public(value: &str) -> bool {
-    if ["sha256-", "sha384-", "sha512-"]
-        .iter()
-        .any(|p| value.starts_with(p))
-    {
-        return true;
+/// A reference to a file this demo ships is its own name, not a secret.
+fn names_a_file(value: &str, bundle: &Bundle) -> bool {
+    let mut path = value;
+    while let Some(rest) = ["./", "../", "/"].iter().find_map(|p| path.strip_prefix(p)) {
+        path = rest;
     }
-    let extension = value.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
-    value.contains('/')
-        && extension.is_some_and(|e| {
-            [
-                "png", "jpg", "jpeg", "gif", "svg", "webp", "avif", "css", "js", "mjs", "json",
-                "html", "woff", "woff2", "ttf", "mp4", "webm", "mp3", "wav",
-            ]
-            .contains(&e.as_str())
+    !path.contains("://")
+        && bundle.files.keys().any(|k| {
+            k.as_str() == path
+                || k.as_str()
+                    .strip_suffix(path)
+                    .is_some_and(|head| head.ends_with('/'))
         })
 }
 
@@ -135,7 +135,10 @@ fn candidates(bundle: &Bundle) -> (Vec<Candidate>, bool, Vec<String>) {
             false,
             &mut found,
         );
-        for c in found {
+        for c in found
+            .into_iter()
+            .filter(|c| !names_a_file(&c.value, bundle))
+        {
             // A value repeated in one file is one decision.
             if seen.insert((c.file.clone(), c.value.clone())) {
                 if out.len() < MAX_CANDIDATES {
@@ -351,12 +354,17 @@ mod tests {
         put("x.bin", vec![0, 1]);
         put(
             "i.html",
-            b"sha384-AbCd0123456789AbCd0123456789 assets/Images2024/HeroBannerLarge.png".to_vec(),
+            b"sha384-AbCd0123456789AbCd0123456789 ../assets/Images2024/HeroBannerLarge.png"
+                .to_vec(),
         );
+        put("assets/Images2024/HeroBannerLarge.png", vec![0]);
         let mut r = Review::default();
         r.update(&b);
         assert_eq!(r.values().len(), 2, "{:?}", r.values());
-        assert_eq!(r.unread(), ["x.bin"]);
+        assert_eq!(
+            r.unread(),
+            ["assets/Images2024/HeroBannerLarge.png", "x.bin"]
+        );
         judge(&mut r);
         r.choose(true);
         r.keep(r.hits()[0].id, true);

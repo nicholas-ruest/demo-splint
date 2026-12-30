@@ -110,3 +110,4 @@ button { overflow-wrap: normal; }
 #check-result[data-intact="true"] { color: var(--ok); }
 #check-result[data-intact="false"] { color: var(--bad); }
 aside > * { flex-shrink: 0; }
+#secrets ul { max-height: 240px; overflow-y: auto; }
