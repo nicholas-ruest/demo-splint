@@ -53,12 +53,24 @@ impl Workspace {
         let graph = splint_graph::build(&source);
         let manifest = BundlePath::new("demo-journey.json").map_err(|e| e.to_string())?;
         let journey = match source.files.get(&manifest) {
-            Some(_) => splint_journey::parse(source.text(&manifest).ok_or("journey file is not UTF-8")?),
+            Some(_) => {
+                splint_journey::parse(source.text(&manifest).ok_or("journey file is not UTF-8")?)
+            }
             None => splint_journey::infer(&source, &graph),
         }
         .map_err(|e| e.to_string())?;
-        let proposals = splint_diagnose::diagnose(&source, &graph).iter().map(|f| propose(&source, f)).collect();
-        Ok(Self { source_sha: source.digest(), source, graph, journey, proposals, ledger: Ledger::default() })
+        let proposals = splint_diagnose::diagnose(&source, &graph)
+            .iter()
+            .map(|f| propose(&source, f))
+            .collect();
+        Ok(Self {
+            source_sha: source.digest(),
+            source,
+            graph,
+            journey,
+            proposals,
+            ledger: Ledger::default(),
+        })
     }
 
     fn repaired(&self) -> Result<Repaired, String> {
@@ -73,15 +85,30 @@ impl Workspace {
             .map(|p| p.finding.id.clone())
             .collect();
         let (after, reqs) = replay(&bundle, &graph, &self.journey, &undecided);
-        Ok(Repaired { necessary: necessary(&reqs), bundle, graph, after, undecided })
+        Ok(Repaired {
+            necessary: necessary(&reqs),
+            bundle,
+            graph,
+            after,
+            undecided,
+        })
     }
 
     pub fn view(&self) -> Result<View, String> {
         let r = self.repaired()?;
-        let all: BTreeSet<String> = self.proposals.iter().map(|p| p.finding.id.clone()).collect();
+        let all: BTreeSet<String> = self
+            .proposals
+            .iter()
+            .map(|p| p.finding.id.clone())
+            .collect();
         let (before, _) = replay(&self.source, &self.graph, &self.journey, &all);
         let mut questions: Vec<String> = Vec::new();
-        for id in r.after.iter().filter(|s| s.truth == Truth::Open).flat_map(|s| &s.blockers) {
+        for id in r
+            .after
+            .iter()
+            .filter(|s| s.truth == Truth::Open)
+            .flat_map(|s| &s.blockers)
+        {
             if r.necessary.contains(id) && !questions.contains(id) {
                 questions.push(id.clone());
             }
@@ -92,7 +119,11 @@ impl Workspace {
             journey_origin: self.journey.origin.clone(),
             before,
             skippable: r.undecided.len() - questions.len().min(r.undecided.len()),
-            automatic: self.proposals.iter().filter(|p| p.automatic.is_some()).count(),
+            automatic: self
+                .proposals
+                .iter()
+                .filter(|p| p.automatic.is_some())
+                .count(),
             after: r.after,
             proposals: self.proposals.clone(),
             questions,
@@ -104,7 +135,9 @@ impl Workspace {
 
     pub fn decide(&mut self, id: &str, fix: Fix) -> Result<(), String> {
         let before = self.ledger.clone();
-        self.ledger.decide(&self.proposals, id, fix).map_err(|e| e.to_string())?;
+        self.ledger
+            .decide(&self.proposals, id, fix)
+            .map_err(|e| e.to_string())?;
         if let Err(e) = self.repaired() {
             self.ledger = before;
             return Err(e);
@@ -184,7 +217,9 @@ impl Workspace {
         let mut ledger = Ledger::default();
         for e in saved.events {
             match e {
-                splint_decisions::Event::Decided { id, fix } => ledger.decide(&self.proposals, &id, fix).map_err(|e| e.to_string())?,
+                splint_decisions::Event::Decided { id, fix } => ledger
+                    .decide(&self.proposals, &id, fix)
+                    .map_err(|e| e.to_string())?,
                 splint_decisions::Event::Undone { .. } => {
                     ledger.undo();
                 }

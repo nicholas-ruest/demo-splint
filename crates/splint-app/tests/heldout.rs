@@ -23,24 +23,42 @@ fn unzip(bytes: &[u8], name: &str) -> String {
 
 // No demo-journey.json and one wrapping folder: the path is inferred from links.
 const KIOSK: &[(&str, &[u8])] = &[
-    ("atlas-kiosk/index.html", br#"<!doctype html><title>Atlas</title>
+    (
+        "atlas-kiosk/index.html",
+        br#"<!doctype html><title>Atlas</title>
 <link rel="preconnect" href="https://fonts.invalid.example">
 <link rel="stylesheet" href="/theme/base.css">
 <img src="media\crest.svg" alt="crest">
-<a href="screens/rooms.html">Rooms</a>"#),
-    ("atlas-kiosk/screens/rooms.html", br#"<!doctype html><title>Rooms</title>
+<a href="screens/rooms.html">Rooms</a>"#,
+    ),
+    (
+        "atlas-kiosk/screens/rooms.html",
+        br#"<!doctype html><title>Rooms</title>
 <style>h1{background:url(../Media/Tile.png)}</style>
 <h1>Rooms</h1><ul id="r"></ul>
 <script src="../lib/list.js"></script>
-<a href="floor/plan.html">Plan</a>"#),
-    ("atlas-kiosk/screens/floor/plan.html", br#"<!doctype html><title>Plan</title>
+<a href="floor/plan.html">Plan</a>"#,
+    ),
+    (
+        "atlas-kiosk/screens/floor/plan.html",
+        br#"<!doctype html><title>Plan</title>
 <h1>Plan</h1>
-<script src="https://cdn.invalid.example/qr.min.js"></script>"#),
-    ("atlas-kiosk/theme/base.css", b"@font-face{font-family:K;src:url(../type/Kiosk.woff2)}body{margin:0}"),
+<script src="https://cdn.invalid.example/qr.min.js"></script>"#,
+    ),
+    (
+        "atlas-kiosk/theme/base.css",
+        b"@font-face{font-family:K;src:url(../type/Kiosk.woff2)}body{margin:0}",
+    ),
     ("atlas-kiosk/type/kiosk.woff2", b"font"),
-    ("atlas-kiosk/media/crest.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>"),
+    (
+        "atlas-kiosk/media/crest.svg",
+        b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+    ),
     ("atlas-kiosk/media/tile.png", b"png"),
-    ("atlas-kiosk/lib/list.js", b"fetch('http://127.0.0.1:9000/rooms.json').catch(function(){});"),
+    (
+        "atlas-kiosk/lib/list.js",
+        b"fetch('http://127.0.0.1:9000/rooms.json').catch(function(){});",
+    ),
     ("atlas-kiosk/lib/qr-7.js", b"window.qr=1;"),
     ("atlas-kiosk/store/rooms.json", b"[]"),
 ];
@@ -57,7 +75,9 @@ fn all_work(v: &View) -> bool {
 fn repair(w: &mut Workspace) -> usize {
     for n in 0..20 {
         let v = w.view().unwrap();
-        let Some(id) = v.questions.first() else { return n };
+        let Some(id) = v.questions.first() else {
+            return n;
+        };
         let p = v.proposals.iter().find(|p| &p.finding.id == id).unwrap();
         w.decide(id, p.options[0].clone()).unwrap();
     }
@@ -69,10 +89,30 @@ fn inferred_journey_asks_only_about_ambiguous_references() {
     let v = open().view().unwrap();
     assert_eq!(v.journey_origin, "inferred");
     let pages: Vec<_> = v.after.iter().map(|s| s.page.as_str()).collect();
-    assert_eq!(pages, ["index.html", "screens/rooms.html", "screens/floor/plan.html"]);
-    assert!(v.before.iter().all(|s| s.truth != Truth::Works), "{:?}", v.before);
-    assert_eq!(v.after[0].truth, Truth::Works, "rooted, backslash and case faults have one reading");
-    assert_eq!(v.questions.len(), 2, "loopback data and CDN script: {:?}", v.questions);
+    assert_eq!(
+        pages,
+        [
+            "index.html",
+            "screens/rooms.html",
+            "screens/floor/plan.html"
+        ]
+    );
+    assert!(
+        v.before.iter().all(|s| s.truth != Truth::Works),
+        "{:?}",
+        v.before
+    );
+    assert_eq!(
+        v.after[0].truth,
+        Truth::Works,
+        "rooted, backslash and case faults have one reading"
+    );
+    assert_eq!(
+        v.questions.len(),
+        2,
+        "loopback data and CDN script: {:?}",
+        v.questions
+    );
     assert!(v.decided.is_empty());
 }
 
@@ -82,13 +122,22 @@ fn repaired_export_reimports_clean() {
     assert_eq!(repair(&mut w), 2);
     assert!(all_work(&w.view().unwrap()));
     let (zip, receipt) = w.export().unwrap();
-    assert!(unzip(&zip, "lib/list.js").contains("../store/rooms.json"));
+    let list = unzip(&zip, "lib/list.js");
+    // A path would still fail from a folder, so the data itself is built in.
+    assert!(
+        list.contains("data:application/json;base64,") && !list.contains("localhost"),
+        "{list}"
+    );
     assert!(unzip(&zip, "screens/floor/plan.html").contains("../../lib/qr-7.js"));
     assert!(unzip(&zip, "theme/base.css").contains("kiosk.woff2"));
     assert!(!unzip(&zip, "index.html").contains("fonts.invalid.example"));
     assert!(receipt.contains(&w.view().unwrap().source_sha256));
     let again = Workspace::import(&zip).unwrap().view().unwrap();
-    assert!(again.before.iter().all(|s| s.truth == Truth::Works), "{:?}", again.before);
+    assert!(
+        again.before.iter().all(|s| s.truth == Truth::Works),
+        "{:?}",
+        again.before
+    );
     assert!(again.proposals.is_empty(), "{:?}", again.proposals);
     assert_eq!(again.after.len(), 3);
 }
@@ -100,7 +149,10 @@ fn preview_is_sealed_and_shows_fault_then_repair() {
     for step in 0..3 {
         let html = w.preview(step, true).unwrap();
         assert!(html.contains("default-src 'none'"));
-        assert!(!html.contains("cdn.invalid.example") && !html.contains("127.0.0.1"), "{html}");
+        assert!(
+            !html.contains("cdn.invalid.example") && !html.contains("127.0.0.1"),
+            "{html}"
+        );
         assert!(!w.thumbnail(step, true).unwrap().contains("<script"));
     }
     assert!(w.preview(0, false).unwrap() != w.preview(0, true).unwrap());
@@ -114,15 +166,39 @@ fn hostile_and_unusable_archives_are_rejected() {
         ("not a zip", b"just some text".to_vec()),
         ("truncated", zip_of(KIOSK)[..100].to_vec()),
         ("empty", zip_of(&[])),
-        ("traversal", zip_of(&[("index.html", page), ("../x.js", b"1")])),
-        ("nested traversal", zip_of(&[("d/index.html", page), ("d/../../x", b"1")])),
+        (
+            "traversal",
+            zip_of(&[("index.html", page), ("../x.js", b"1")]),
+        ),
+        (
+            "nested traversal",
+            zip_of(&[("d/index.html", page), ("d/../../x", b"1")]),
+        ),
         ("absolute", zip_of(&[("/index.html", page)])),
-        ("backslash", zip_of(&[("index.html", page), ("a\\..\\b", b"1")])),
+        (
+            "backslash",
+            zip_of(&[("index.html", page), ("a\\..\\b", b"1")]),
+        ),
         ("no page", zip_of(&[("readme.txt", b"x")])),
-        ("bad journey", zip_of(&[("index.html", page), ("demo-journey.json", b"{nope")])),
-        ("journey escapes", zip_of(&[("index.html", page), ("demo-journey.json", br#"{"steps":[{"title":"t","page":"../x.html"}]}"#)])),
+        (
+            "bad journey",
+            zip_of(&[("index.html", page), ("demo-journey.json", b"{nope")]),
+        ),
+        (
+            "journey escapes",
+            zip_of(&[
+                ("index.html", page),
+                (
+                    "demo-journey.json",
+                    br#"{"steps":[{"title":"t","page":"../x.html"}]}"#,
+                ),
+            ]),
+        ),
         ("oversized archive", vec![0; (8 << 20) + 1]),
-        ("zip bomb", zip_of(&[("index.html", page), ("big.bin", &vec![0u8; 25 << 20])])),
+        (
+            "zip bomb",
+            zip_of(&[("index.html", page), ("big.bin", &vec![0u8; 25 << 20])]),
+        ),
     ];
     for (name, bytes) in cases {
         assert!(Workspace::import(&bytes).is_err(), "{name} was accepted");
@@ -132,11 +208,16 @@ fn hostile_and_unusable_archives_are_rejected() {
 #[test]
 fn too_many_files_and_symlinks_are_rejected() {
     let names: Vec<String> = (0..801).map(|i| format!("f{i}.html")).collect();
-    let many: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), b"x".as_slice())).collect();
+    let many: Vec<(&str, &[u8])> = names
+        .iter()
+        .map(|n| (n.as_str(), b"x".as_slice()))
+        .collect();
     assert!(Workspace::import(&zip_of(&many)).is_err());
     let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    w.start_file("index.html", SimpleFileOptions::default()).unwrap();
-    w.add_symlink("evil", "/etc/passwd", SimpleFileOptions::default()).unwrap();
+    w.start_file("index.html", SimpleFileOptions::default())
+        .unwrap();
+    w.add_symlink("evil", "/etc/passwd", SimpleFileOptions::default())
+        .unwrap();
     assert!(Workspace::import(&w.finish().unwrap().into_inner()).is_err());
 }
 
@@ -150,7 +231,10 @@ fn archive_with_two_entries_of_one_name_is_rejected() {
         }
         i += 1;
     }
-    assert!(Workspace::import(&bytes).is_err(), "ambiguous duplicate entry silently accepted");
+    assert!(
+        Workspace::import(&bytes).is_err(),
+        "ambiguous duplicate entry silently accepted"
+    );
 }
 
 #[test]
@@ -160,14 +244,32 @@ fn rejected_commands_preserve_accepted_state() {
     w.decide(&id, Fix::Keep).unwrap();
     let saved = w.save().unwrap();
     let export = w.export().unwrap();
-    assert!(w.decide(&id, Fix::Point { target: "../../../etc/passwd".into() }).is_err());
+    assert!(w
+        .decide(
+            &id,
+            Fix::Point {
+                target: "../../../etc/passwd".into()
+            }
+        )
+        .is_err());
     assert!(w.decide("index.html|nothing", Fix::Remove).is_err());
-    let other = Workspace::import(&sample::zip().unwrap()).unwrap().save().unwrap();
+    let other = Workspace::import(&sample::zip().unwrap())
+        .unwrap()
+        .save()
+        .unwrap();
     let forged = saved.replace("\"keep\"", "\"point\",\"target\":\"/etc/passwd\"");
     assert_ne!(forged, saved);
     let future = saved.replace("\"version\":1", "\"version\":2");
     let huge = format!("{saved}{}", " ".repeat(2 << 20));
-    for bad in ["", "null", "{", other.as_str(), forged.as_str(), future.as_str(), huge.as_str()] {
+    for bad in [
+        "",
+        "null",
+        "{",
+        other.as_str(),
+        forged.as_str(),
+        future.as_str(),
+        huge.as_str(),
+    ] {
         assert!(w.restore(bad).is_err(), "accepted {:.80}", bad);
         assert_eq!(w.save().unwrap(), saved);
     }
@@ -179,7 +281,10 @@ fn partly_valid_session_is_not_partly_adopted() {
     let mut w = open();
     repair(&mut w);
     let saved = w.save().unwrap();
-    let cut = saved.rfind("store/rooms.json").map(|_| saved.replacen("qr-7.js", "gone.js", 1)).unwrap();
+    let cut = saved
+        .rfind("store/rooms.json")
+        .map(|_| saved.replacen("qr-7.js", "gone.js", 1))
+        .unwrap();
     assert_ne!(cut, saved);
     let mut fresh = open();
     let clean = fresh.save().unwrap();
@@ -209,7 +314,10 @@ fn output_is_deterministic_regardless_of_entry_order() {
     reversed.reverse();
     let mut a = open();
     let mut b = Workspace::import(&zip_of(&reversed)).unwrap();
-    assert_eq!(a.view().unwrap().source_sha256, b.view().unwrap().source_sha256);
+    assert_eq!(
+        a.view().unwrap().source_sha256,
+        b.view().unwrap().source_sha256
+    );
     repair(&mut a);
     repair(&mut b);
     assert!(a.export().unwrap() == b.export().unwrap());
@@ -235,9 +343,18 @@ fn removing_and_keeping_are_reported_honestly() {
 #[test]
 fn network_references_in_common_attributes_are_not_reported_as_working() {
     let cases = [
-        ("img srcset", r#"<img srcset="https://cdn.invalid.example/a.png 2x" alt="">"#),
-        ("video poster", r#"<video poster="https://cdn.invalid.example/p.png"></video>"#),
-        ("style attribute", r#"<div style="background:url(https://cdn.invalid.example/b.png)">x</div>"#),
+        (
+            "img srcset",
+            r#"<img srcset="https://cdn.invalid.example/a.png 2x" alt="">"#,
+        ),
+        (
+            "video poster",
+            r#"<video poster="https://cdn.invalid.example/p.png"></video>"#,
+        ),
+        (
+            "style attribute",
+            r#"<div style="background:url(https://cdn.invalid.example/b.png)">x</div>"#,
+        ),
     ];
     let missed: Vec<&str> = cases
         .iter()

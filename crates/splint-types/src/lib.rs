@@ -22,7 +22,9 @@ impl BundlePath {
         }
         let bad = raw.len() > 512
             || raw.contains(['\\', '\0', ':'])
-            || raw.split('/').any(|s| s.is_empty() || s == "." || s == "..");
+            || raw
+                .split('/')
+                .any(|s| s.is_empty() || s == "." || s == "..");
         if bad {
             return Err(PathError::Unsafe(raw.to_owned()));
         }
@@ -35,7 +37,10 @@ impl BundlePath {
         self.0.rsplit('/').next().unwrap_or(&self.0)
     }
     pub fn extension(&self) -> String {
-        self.file_name().rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
+        self.file_name()
+            .rsplit_once('.')
+            .map(|(_, e)| e.to_ascii_lowercase())
+            .unwrap_or_default()
     }
 }
 
@@ -47,7 +52,9 @@ pub struct Bundle {
 
 impl Bundle {
     pub fn text(&self, path: &BundlePath) -> Option<&str> {
-        self.files.get(path).and_then(|b| std::str::from_utf8(b).ok())
+        self.files
+            .get(path)
+            .and_then(|b| std::str::from_utf8(b).ok())
     }
     /// Length-prefixed digest so file boundaries cannot be confused.
     pub fn digest(&self) -> String {

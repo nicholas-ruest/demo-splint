@@ -5,7 +5,11 @@ use url::Url;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     /// Resolves inside the bundle. `rooted` marks `/x` forms that break under a subfolder or file://.
-    Local { path: BundlePath, rooted: bool, backslashed: bool },
+    Local {
+        path: BundlePath,
+        rooted: bool,
+        backslashed: bool,
+    },
     Remote(String),
     Loopback(String),
     /// Needs no file: data:, blob:, mailto:, fragment.
@@ -22,12 +26,18 @@ pub fn resolve(from: &BundlePath, raw: &str) -> Target {
         return Target::Inline;
     }
     let lower = raw.to_ascii_lowercase();
-    if ["data:", "blob:", "mailto:", "tel:", "javascript:", "about:"].iter().any(|p| lower.starts_with(p)) {
+    if ["data:", "blob:", "mailto:", "tel:", "javascript:", "about:"]
+        .iter()
+        .any(|p| lower.starts_with(p))
+    {
         return Target::Inline;
     }
     let backslashed = raw.contains('\\') && !raw.contains("://");
     let fixed = raw.replace('\\', "/");
-    let Ok(url) = Url::parse(BASE).and_then(|b| b.join(from.as_str())).and_then(|b| b.join(&fixed)) else {
+    let Ok(url) = Url::parse(BASE)
+        .and_then(|b| b.join(from.as_str()))
+        .and_then(|b| b.join(&fixed))
+    else {
         return Target::Invalid;
     };
     match url.host_str() {
@@ -38,7 +48,11 @@ pub fn resolve(from: &BundlePath, raw: &str) -> Target {
                 decoded.push_str("index.html");
             }
             match BundlePath::new(&decoded) {
-                Ok(path) => Target::Local { path, rooted, backslashed },
+                Ok(path) => Target::Local {
+                    path,
+                    rooted,
+                    backslashed,
+                },
                 Err(_) => Target::Invalid,
             }
         }
@@ -77,9 +91,18 @@ pub fn relative(from: &BundlePath, to: &BundlePath) -> String {
     let dir: Vec<&str> = from.as_str().split('/').collect();
     let dir = &dir[..dir.len() - 1];
     let dest: Vec<&str> = to.as_str().split('/').collect();
-    let common = dir.iter().zip(&dest[..dest.len() - 1]).take_while(|(a, b)| a == b).count();
+    let common = dir
+        .iter()
+        .zip(&dest[..dest.len() - 1])
+        .take_while(|(a, b)| a == b)
+        .count();
     let mut parts: Vec<String> = vec!["..".into(); dir.len() - common];
-    parts.extend(dest[common..].iter().map(|s| s.replace('%', "%25").replace(' ', "%20").replace('#', "%23").replace('?', "%3F")));
+    parts.extend(dest[common..].iter().map(|s| {
+        s.replace('%', "%25")
+            .replace(' ', "%20")
+            .replace('#', "%23")
+            .replace('?', "%3F")
+    }));
     parts.join("/")
 }
 
@@ -92,18 +115,47 @@ mod tests {
     #[test]
     fn classifies_targets() {
         let f = p("pages/a.html");
-        assert_eq!(resolve(&f, "../img/x%20y.png?v=1"), Target::Local { path: p("img/x y.png"), rooted: false, backslashed: false });
-        assert!(matches!(resolve(&f, "/app.js"), Target::Local { rooted: true, .. }));
-        assert!(matches!(resolve(&f, "..\\a.css"), Target::Local { backslashed: true, .. }));
-        assert!(matches!(resolve(&f, "//cdn.example.com/x.js"), Target::Remote(_)));
-        assert!(matches!(resolve(&f, "http://localhost:3000/api"), Target::Loopback(_)));
+        assert_eq!(
+            resolve(&f, "../img/x%20y.png?v=1"),
+            Target::Local {
+                path: p("img/x y.png"),
+                rooted: false,
+                backslashed: false
+            }
+        );
+        assert!(matches!(
+            resolve(&f, "/app.js"),
+            Target::Local { rooted: true, .. }
+        ));
+        assert!(matches!(
+            resolve(&f, "..\\a.css"),
+            Target::Local {
+                backslashed: true,
+                ..
+            }
+        ));
+        assert!(matches!(
+            resolve(&f, "//cdn.example.com/x.js"),
+            Target::Remote(_)
+        ));
+        assert!(matches!(
+            resolve(&f, "http://localhost:3000/api"),
+            Target::Loopback(_)
+        ));
         assert_eq!(resolve(&f, "data:,x"), Target::Inline);
     }
     #[test]
     fn relative_round_trips() {
-        for (a, b) in [("pages/a.html", "img/x y.png"), ("index.html", "a/b/c.js"), ("a/b/c.html", "a/d.css")] {
+        for (a, b) in [
+            ("pages/a.html", "img/x y.png"),
+            ("index.html", "a/b/c.js"),
+            ("a/b/c.html", "a/d.css"),
+        ] {
             let r = relative(&p(a), &p(b));
-            assert!(matches!(resolve(&p(a), &r), Target::Local { ref path, .. } if *path == p(b)), "{r}");
+            assert!(
+                matches!(resolve(&p(a), &r), Target::Local { ref path, .. } if *path == p(b)),
+                "{r}"
+            );
         }
     }
 }

@@ -82,10 +82,19 @@ mod tests {
         let satisfied = vec![vec![ask("a"), Atom::Works]];
         let dead = vec![vec![Atom::Broken], vec![ask("b")]];
         let open = vec![vec![ask("c")], vec![ask("d"), Atom::Broken]];
-        assert_eq!(necessary(&[satisfied, dead, open]).into_iter().collect::<Vec<_>>(), ["c", "d"]);
+        assert_eq!(
+            necessary(&[satisfied, dead, open])
+                .into_iter()
+                .collect::<Vec<_>>(),
+            ["c", "d"]
+        );
     }
     #[test]
     fn a_decision_needed_by_a_live_step_survives_a_dead_one() {
-        assert!(necessary(&[vec![vec![Atom::Broken], vec![ask("x")]], vec![vec![ask("x")]]]).contains("x"));
+        assert!(necessary(&[
+            vec![vec![Atom::Broken], vec![ask("x")]],
+            vec![vec![ask("x")]]
+        ])
+        .contains("x"));
     }
 }

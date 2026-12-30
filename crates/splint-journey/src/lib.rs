@@ -34,7 +34,8 @@ pub enum JourneyError {
 }
 
 pub fn parse(json: &str) -> Result<Journey, JourneyError> {
-    let mut j: Journey = serde_json::from_str(json).map_err(|e| JourneyError::Json(e.to_string()))?;
+    let mut j: Journey =
+        serde_json::from_str(json).map_err(|e| JourneyError::Json(e.to_string()))?;
     validate(&j)?;
     j.origin = "authored".into();
     Ok(j)
@@ -59,13 +60,22 @@ pub fn infer(bundle: &Bundle, graph: &Graph) -> Result<Journey, JourneyError> {
         .files
         .keys()
         .filter(is_html)
-        .min_by_key(|p| (p.file_name() != "index.html", p.as_str().matches('/').count(), p.as_str().len()))
+        .min_by_key(|p| {
+            (
+                p.file_name() != "index.html",
+                p.as_str().matches('/').count(),
+                p.as_str().len(),
+            )
+        })
         .ok_or(JourneyError::NoPage)?;
     let mut seen = BTreeSet::from([entry.clone()]);
     let mut queue = VecDeque::from([entry.clone()]);
     let mut steps = Vec::new();
     while let Some(page) = queue.pop_front() {
-        steps.push(Step { title: format!("Open {}", page.as_str()), page: page.as_str().into() });
+        steps.push(Step {
+            title: format!("Open {}", page.as_str()),
+            page: page.as_str().into(),
+        });
         if steps.len() == 30 {
             break;
         }
@@ -79,7 +89,10 @@ pub fn infer(bundle: &Bundle, graph: &Graph) -> Result<Journey, JourneyError> {
             }
         }
     }
-    Ok(Journey { steps, origin: "inferred".into() })
+    Ok(Journey {
+        steps,
+        origin: "inferred".into(),
+    })
 }
 
 #[cfg(test)]
@@ -88,11 +101,20 @@ mod tests {
     #[test]
     fn infers_from_links_and_validates() {
         let mut b = Bundle::default();
-        b.files.insert(BundlePath::new("index.html").unwrap(), b"<a href=two.html>x</a>".to_vec());
-        b.files.insert(BundlePath::new("two.html").unwrap(), b"<a href=index.html>x</a>".to_vec());
+        b.files.insert(
+            BundlePath::new("index.html").unwrap(),
+            b"<a href=two.html>x</a>".to_vec(),
+        );
+        b.files.insert(
+            BundlePath::new("two.html").unwrap(),
+            b"<a href=index.html>x</a>".to_vec(),
+        );
         let j = infer(&b, &splint_graph::build(&b)).unwrap();
         assert_eq!(j.steps.len(), 2);
         assert_eq!(parse("{\"steps\":[]}"), Err(JourneyError::Size));
-        assert!(matches!(parse("{\"steps\":[{\"title\":\"t\",\"page\":\"../x\"}]}"), Err(JourneyError::Page(_))));
+        assert!(matches!(
+            parse("{\"steps\":[{\"title\":\"t\",\"page\":\"../x\"}]}"),
+            Err(JourneyError::Page(_))
+        ));
     }
 }

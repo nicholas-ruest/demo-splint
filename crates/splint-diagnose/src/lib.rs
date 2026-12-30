@@ -43,10 +43,21 @@ pub fn classify(bundle: &Bundle, edge: &Edge) -> Option<Defect> {
         Target::Remote(_) | Target::Loopback(_) if navigation => None,
         Target::Remote(_) => Some(Defect::RemoteOnline),
         Target::Loopback(_) => Some(Defect::Loopback),
-        Target::Local { path, rooted, backslashed } => {
+        Target::Local {
+            path,
+            rooted,
+            backslashed,
+        } => {
             if !bundle.files.contains_key(path) {
-                let cased = bundle.files.keys().any(|k| k.as_str().eq_ignore_ascii_case(path.as_str()));
-                Some(if cased { Defect::CaseMismatch } else { Defect::Missing })
+                let cased = bundle
+                    .files
+                    .keys()
+                    .any(|k| k.as_str().eq_ignore_ascii_case(path.as_str()));
+                Some(if cased {
+                    Defect::CaseMismatch
+                } else {
+                    Defect::Missing
+                })
             } else if matches!(edge.reference.kind, RefKind::Data | RefKind::Module) {
                 Some(Defect::NeedsServer)
             } else if *rooted {
@@ -67,7 +78,15 @@ pub fn diagnose(bundle: &Bundle, graph: &Graph) -> Vec<Finding> {
             let id = finding_id(&edge.from, &edge.reference.raw);
             if seen.insert(id.clone()) {
                 let r = &edge.reference;
-                out.push(Finding { id, file: edge.from.clone(), base: edge.base.clone(), raw: r.raw.clone(), kind: r.kind, group: r.group, defect });
+                out.push(Finding {
+                    id,
+                    file: edge.from.clone(),
+                    base: edge.base.clone(),
+                    raw: r.raw.clone(),
+                    kind: r.kind,
+                    group: r.group,
+                    defect,
+                });
             }
         }
     }
@@ -84,7 +103,18 @@ mod tests {
         b.files.insert(p("index.html"), b"<img src=Logo.png><img src=/a.png><img src=no.png><script src=https://c.example/x.js></script><a href=https://e.example>o</a>".to_vec());
         b.files.insert(p("logo.png"), vec![1]);
         b.files.insert(p("a.png"), vec![1]);
-        let d: Vec<_> = diagnose(&b, &splint_graph::build(&b)).iter().map(|f| f.defect).collect();
-        assert_eq!(d, [Defect::CaseMismatch, Defect::RootedPath, Defect::Missing, Defect::RemoteOnline]);
+        let d: Vec<_> = diagnose(&b, &splint_graph::build(&b))
+            .iter()
+            .map(|f| f.defect)
+            .collect();
+        assert_eq!(
+            d,
+            [
+                Defect::CaseMismatch,
+                Defect::RootedPath,
+                Defect::Missing,
+                Defect::RemoteOnline
+            ]
+        );
     }
 }

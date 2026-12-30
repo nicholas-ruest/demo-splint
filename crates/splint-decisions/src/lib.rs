@@ -23,7 +23,12 @@ pub struct Ledger {
 }
 
 impl Ledger {
-    pub fn decide(&mut self, proposals: &[Proposal], id: &str, fix: Fix) -> Result<(), DecisionError> {
+    pub fn decide(
+        &mut self,
+        proposals: &[Proposal],
+        id: &str,
+        fix: Fix,
+    ) -> Result<(), DecisionError> {
         let p = proposals
             .iter()
             .find(|p| p.finding.id == id)
@@ -60,7 +65,10 @@ impl Ledger {
                 }
             }
         }
-        stack.into_iter().map(|(i, f)| (i.clone(), f.clone())).collect()
+        stack
+            .into_iter()
+            .map(|(i, f)| (i.clone(), f.clone()))
+            .collect()
     }
     pub fn events(&self) -> &[Event] {
         &self.events

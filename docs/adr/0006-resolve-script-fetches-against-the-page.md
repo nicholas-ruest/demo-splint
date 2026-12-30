@@ -12,6 +12,7 @@ Resolve against the script.
 The graph records a base per edge and repairs are written relative to it.
 
 ## Consequences
+Superseded in part by ADR 26: the repair now embeds the data.
 A script shared by pages in different folders uses the first page only.
 
 ## Evidence

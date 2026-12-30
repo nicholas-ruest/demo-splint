@@ -16,7 +16,8 @@ pub fn write_zip(bundle: &Bundle) -> Result<Vec<u8>, ExportError> {
         .last_modified_time(zip::DateTime::default());
     let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (path, bytes) in &bundle.files {
-        w.start_file(path.as_str(), options).map_err(|e| fail(e.to_string()))?;
+        w.start_file(path.as_str(), options)
+            .map_err(|e| fail(e.to_string()))?;
         w.write_all(bytes).map_err(|e| fail(e.to_string()))?;
     }
     Ok(w.finish().map_err(|e| fail(e.to_string()))?.into_inner())
@@ -29,7 +30,8 @@ mod tests {
     #[test]
     fn is_byte_stable() {
         let mut b = Bundle::default();
-        b.files.insert(BundlePath::new("a/b.txt").unwrap(), b"hi".to_vec());
+        b.files
+            .insert(BundlePath::new("a/b.txt").unwrap(), b"hi".to_vec());
         assert_eq!(write_zip(&b).unwrap(), write_zip(&b).unwrap());
     }
 }

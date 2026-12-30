@@ -61,7 +61,11 @@ impl Sealer<'_> {
             }
             Some(js) if matches!(ext.as_str(), "js" | "mjs") => {
                 let changes = self.changes(path, depth + 1)?;
-                if changes.is_empty() { js.as_bytes().to_vec() } else { splint_js::rewrite(js, &changes)?.into_bytes() }
+                if changes.is_empty() {
+                    js.as_bytes().to_vec()
+                } else {
+                    splint_js::rewrite(js, &changes)?.into_bytes()
+                }
             }
             _ => self.bundle.files.get(path).cloned().unwrap_or_default(),
         };
@@ -73,7 +77,11 @@ impl Sealer<'_> {
 
     /// Only references that really load offline are inlined, so an unrepaired page previews
     /// as broken as it is. A broken one loads nothing, without even trying the network.
-    fn changes(&mut self, file: &BundlePath, depth: u8) -> Result<BTreeMap<String, Option<String>>, String> {
+    fn changes(
+        &mut self,
+        file: &BundlePath,
+        depth: u8,
+    ) -> Result<BTreeMap<String, Option<String>>, String> {
         let graph = self.graph;
         let mut out = BTreeMap::new();
         for e in graph.edges.get(file).into_iter().flatten() {
@@ -95,19 +103,32 @@ impl Sealer<'_> {
 fn with_policy(html: &str) -> String {
     let meta = format!("<meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\">");
     let start = html.len() - html.trim_start().len();
-    let doctype = html[start..].get(..9).is_some_and(|d| d.eq_ignore_ascii_case("<!doctype"));
-    let at = doctype.then(|| html[start..].find('>')).flatten().map_or(0, |i| start + i + 1);
+    let doctype = html[start..]
+        .get(..9)
+        .is_some_and(|d| d.eq_ignore_ascii_case("<!doctype"));
+    let at = doctype
+        .then(|| html[start..].find('>'))
+        .flatten()
+        .map_or(0, |i| start + i + 1);
     format!("{}{meta}{}", &html[..at], &html[at..])
 }
 
 /// Limits: run-time-built URLs stay unresolved (and blocked).
 pub fn seal(bundle: &Bundle, graph: &Graph, page: &BundlePath) -> Result<String, String> {
     let html = bundle.text(page).ok_or("page is not available")?;
-    let mut sealer = Sealer { bundle, graph, cache: BTreeMap::new(), spent: html.len() };
+    let mut sealer = Sealer {
+        bundle,
+        graph,
+        cache: BTreeMap::new(),
+        spent: html.len(),
+    };
     let changes = sealer.changes(page, 0)?;
-    let out = splint_html::rewrite(html, &changes, &|c| splint_css::rewrite(c, &changes), &|j| {
-        splint_js::rewrite(j, &changes).unwrap_or_else(|_| j.to_owned())
-    })?;
+    let out = splint_html::rewrite(
+        html,
+        &changes,
+        &|c| splint_css::rewrite(c, &changes),
+        &|j| splint_js::rewrite(j, &changes).unwrap_or_else(|_| j.to_owned()),
+    )?;
     let sealed = with_policy(&splint_html::inert(&out)?);
     if sealed.len() > MAX_PREVIEW {
         return Err("page is too large to preview".into());
@@ -127,8 +148,12 @@ mod tests {
     fn inlines_and_blocks_network() {
         let mut b = Bundle::default();
         let p = |s: &str| BundlePath::new(s).unwrap();
-        b.files.insert(p("index.html"), b"<link rel=stylesheet href=a.css><script src=app.js></script>".to_vec());
-        b.files.insert(p("a.css"), b"b{background:url(x.png)}".to_vec());
+        b.files.insert(
+            p("index.html"),
+            b"<link rel=stylesheet href=a.css><script src=app.js></script>".to_vec(),
+        );
+        b.files
+            .insert(p("a.css"), b"b{background:url(x.png)}".to_vec());
         b.files.insert(p("x.png"), vec![1, 2]);
         b.files.insert(p("app.js"), b"fetch('d.json')".to_vec());
         b.files.insert(p("d.json"), b"{}".to_vec());

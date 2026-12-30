@@ -15,7 +15,14 @@ pub struct HtmlScan {
 fn attrs(tag: &str, rel: &str, kind_attr: &str) -> Vec<(&'static str, RefKind)> {
     let module = kind_attr.eq_ignore_ascii_case("module");
     match tag {
-        "script" => vec![("src", if module { RefKind::Module } else { RefKind::Script })],
+        "script" => vec![(
+            "src",
+            if module {
+                RefKind::Module
+            } else {
+                RefKind::Script
+            },
+        )],
         "img" => vec![("src", RefKind::Image)],
         "input" if kind_attr.eq_ignore_ascii_case("image") => vec![("src", RefKind::Image)],
         "a" => vec![("href", RefKind::Navigation)],
@@ -25,20 +32,35 @@ fn attrs(tag: &str, rel: &str, kind_attr: &str) -> Vec<(&'static str, RefKind)> 
         "audio" | "source" | "track" => vec![("src", RefKind::Media)],
         "link" if rel.contains("stylesheet") => vec![("href", RefKind::Style)],
         "link" if rel.contains("modulepreload") => vec![("href", RefKind::Module)],
-        "link" if rel.contains("preconnect") || rel.contains("prefetch") || rel.contains("preload") || rel.contains("icon") => vec![("href", RefKind::Hint)],
+        "link"
+            if rel.contains("preconnect")
+                || rel.contains("prefetch")
+                || rel.contains("preload")
+                || rel.contains("icon") =>
+        {
+            vec![("href", RefKind::Hint)]
+        }
         _ => Vec::new(),
     }
 }
 
-const SELECTOR: &str = "script, img, input, a, iframe, embed, object, video, audio, source, track, link";
+const SELECTOR: &str =
+    "script, img, input, a, iframe, embed, object, video, audio, source, track, link";
 
 fn srcset_urls(value: &str) -> impl Iterator<Item = &str> {
     value.split(',').filter_map(|c| c.split_whitespace().next())
 }
 
 fn kind_of(el: &lol_html::html_content::Element<'_, '_>) -> Vec<(&'static str, RefKind)> {
-    let rel = el.get_attribute("rel").unwrap_or_default().to_ascii_lowercase();
-    attrs(&el.tag_name(), &rel, &el.get_attribute("type").unwrap_or_default())
+    let rel = el
+        .get_attribute("rel")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    attrs(
+        &el.tag_name(),
+        &rel,
+        &el.get_attribute("type").unwrap_or_default(),
+    )
 }
 
 pub fn scan(html: &str) -> Result<HtmlScan, String> {
@@ -67,7 +89,11 @@ pub fn scan(html: &str) -> Result<HtmlScan, String> {
                 }),
                 element!("img[srcset], source[srcset]", |el| {
                     for url in srcset_urls(&el.get_attribute("srcset").unwrap_or_default()) {
-                        refs.borrow_mut().push(RawRef { raw: url.to_owned(), kind: RefKind::Image, group: None });
+                        refs.borrow_mut().push(RawRef {
+                            raw: url.to_owned(),
+                            kind: RefKind::Image,
+                            group: None,
+                        });
                     }
                     Ok(())
                 }),
@@ -100,11 +126,19 @@ pub fn scan(html: &str) -> Result<HtmlScan, String> {
         },
     )
     .map_err(|e| e.to_string())?;
-    let clean = |v: Vec<String>| v.into_iter().filter(|s| !s.trim().is_empty()).collect::<Vec<_>>();
+    let clean = |v: Vec<String>| {
+        v.into_iter()
+            .filter(|s| !s.trim().is_empty())
+            .collect::<Vec<_>>()
+    };
     let mut inline_css = clean(css.into_inner());
     // A declaration list parses like a rule body, so the same CSS scanner applies.
     inline_css.extend(style_attrs.into_inner());
-    Ok(HtmlScan { refs: refs.into_inner(), inline_css, inline_js: clean(js.into_inner()) })
+    Ok(HtmlScan {
+        refs: refs.into_inner(),
+        inline_css,
+        inline_js: clean(js.into_inner()),
+    })
 }
 
 pub type Transform<'a> = &'a dyn Fn(&str) -> String;
@@ -134,8 +168,12 @@ pub fn rewrite(
                 element!(SELECTOR, |el| {
                     let tag = el.tag_name();
                     for (attr, _) in kind_of(el) {
-                        let Some(raw) = el.get_attribute(attr) else { continue };
-                        let Some(change) = changes.get(&raw) else { continue };
+                        let Some(raw) = el.get_attribute(attr) else {
+                            continue;
+                        };
+                        let Some(change) = changes.get(&raw) else {
+                            continue;
+                        };
                         match change {
                             // Integrity hashes belong to the old remote bytes.
                             Some(new) => {
@@ -144,9 +182,12 @@ pub fn rewrite(
                                 el.remove_attribute("crossorigin");
                             }
                             // Removing a remote subresource must not strip a link to the same URL.
-                            None if tag == "a" && (raw.contains("://") || raw.starts_with("//")) => {}
+                            None if tag == "a"
+                                && (raw.contains("://") || raw.starts_with("//")) => {}
                             None if tag == "a" || attr == "poster" => el.remove_attribute(attr),
-                            None => el.replace("<!-- removed by demo-splint -->", ContentType::Html),
+                            None => {
+                                el.replace("<!-- removed by demo-splint -->", ContentType::Html)
+                            }
                         }
                     }
                     Ok(())
@@ -163,7 +204,12 @@ pub fn rewrite(
                                     Some(new) => new.as_deref()?,
                                     None => url,
                                 };
-                                Some(std::iter::once(url).chain(parts).collect::<Vec<_>>().join(" "))
+                                Some(
+                                    std::iter::once(url)
+                                        .chain(parts)
+                                        .collect::<Vec<_>>()
+                                        .join(" "),
+                                )
                             })
                             .collect();
                         el.set_attribute("srcset", &kept.join(", "))?;
@@ -206,7 +252,9 @@ pub fn inert(html: &str) -> Result<String, String> {
                     Ok(())
                 }),
                 element!("meta[http-equiv], base", |el| {
-                    let refresh = el.get_attribute("http-equiv").is_some_and(|v| v.eq_ignore_ascii_case("refresh"));
+                    let refresh = el
+                        .get_attribute("http-equiv")
+                        .is_some_and(|v| v.eq_ignore_ascii_case("refresh"));
                     if refresh || el.tag_name() == "base" {
                         el.remove();
                     }
@@ -248,14 +296,30 @@ mod tests {
     fn rewrites_inline_blocks_in_place_and_srcset() {
         let c = BTreeMap::from([("a.png".to_owned(), Some("b.png".to_owned()))]);
         let upper = |s: &str| s.replace("x", "X");
-        let out = rewrite("<!-- x --><script>x</script><img srcset=\"a.png 1x, c.png 2x\">", &c, &upper, &upper).unwrap();
-        assert!(out.contains("<!-- x --><script>X</script>") && out.contains("b.png 1x, c.png 2x"), "{out}");
+        let out = rewrite(
+            "<!-- x --><script>x</script><img srcset=\"a.png 1x, c.png 2x\">",
+            &c,
+            &upper,
+            &upper,
+        )
+        .unwrap();
+        assert!(
+            out.contains("<!-- x --><script>X</script>") && out.contains("b.png 1x, c.png 2x"),
+            "{out}"
+        );
     }
     #[test]
     fn rewrites_and_removes() {
-        let c = BTreeMap::from([("A.js".to_owned(), Some("a.js".to_owned())), ("https://t.example/t.js".to_owned(), None)]);
+        let c = BTreeMap::from([
+            ("A.js".to_owned(), Some("a.js".to_owned())),
+            ("https://t.example/t.js".to_owned(), None),
+        ]);
         let same = |s: &str| s.to_owned();
         let out = rewrite("<script src=\"A.js\" integrity=z></script><script src=\"https://t.example/t.js\"></script>", &c, &same, &same).unwrap();
-        assert!(out.contains("src=\"a.js\"") && !out.contains("integrity") && !out.contains("t.example"));
+        assert!(
+            out.contains("src=\"a.js\"")
+                && !out.contains("integrity")
+                && !out.contains("t.example")
+        );
     }
 }

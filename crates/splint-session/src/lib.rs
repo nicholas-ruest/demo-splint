@@ -47,11 +47,22 @@ mod tests {
     use super::*;
     #[test]
     fn refuses_foreign_and_future_sessions() {
-        let s = Saved { version: 1, source_sha256: "a".into(), journey: Journey { steps: vec![], origin: String::new() }, events: vec![] };
+        let s = Saved {
+            version: 1,
+            source_sha256: "a".into(),
+            journey: Journey {
+                steps: vec![],
+                origin: String::new(),
+            },
+            events: vec![],
+        };
         let j = encode(&s).unwrap();
         assert_eq!(decode(&j, "a").unwrap(), s);
         assert_eq!(decode(&j, "b"), Err(SessionError::OtherBundle));
-        assert_eq!(decode(&j.replace("\"version\":1", "\"version\":9"), "a"), Err(SessionError::Version(9)));
+        assert_eq!(
+            decode(&j.replace("\"version\":1", "\"version\":9"), "a"),
+            Err(SessionError::Version(9))
+        );
         assert_eq!(decode("{", "a"), Err(SessionError::Unreadable));
     }
 }

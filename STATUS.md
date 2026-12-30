@@ -1,5 +1,5 @@
 # Slot 2 — Demo Splint (live status)
-State: VERIFYING. Public repo: https://github.com/nicholas-ruest/demo-splint-dream-machine-20261229 (mirrored from source/).
-Done: Rust/WASM engine (27 tests), guided demo player, sample repair flow driven with Playwright at 1440x900 and Pixel 7 with 0 console errors, screenshots inspected and revised twice.
-Now: independent review and test writing, CI, Pages, docs.
-Known shortfall: ruvnet integrations 0 of 3; the contract's publication gate is NOT met and will not be claimed. The public demo is a preview, not a counted delivery.
+State: HOSTED VERIFICATION. Public repo: https://github.com/nicholas-ruest/demo-splint-dream-machine-20261229
+Done: independent review findings fixed (false "works" from a folder, preview navigation escape, wrong-text rewrite, hostile-input limits, duplicate ZIP entries, unscanned attributes); zip upgraded to clear 6 RustSec advisories; 40 Rust tests; exported sample verified from file://.
+Now: independent browser tests, exact-head CI, GitHub Pages.
+Not met: ruvnet 0/3, enterprise 1/3, full contexts 6/10. Publication gate is not claimed.

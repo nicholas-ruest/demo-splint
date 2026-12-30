@@ -7,7 +7,11 @@ use std::collections::BTreeMap;
 pub type Changes = BTreeMap<BundlePath, BTreeMap<String, Option<String>>>;
 
 /// Human choices override automatic repairs; `Keep` changes nothing.
-pub fn changes(source: &Bundle, proposals: &[Proposal], choices: &BTreeMap<String, Fix>) -> Changes {
+pub fn changes(
+    source: &Bundle,
+    proposals: &[Proposal],
+    choices: &BTreeMap<String, Fix>,
+) -> Changes {
     let mut out = Changes::new();
     for p in proposals {
         let new = match choices.get(&p.finding.id).or(p.automatic.as_ref()) {
@@ -19,15 +23,24 @@ pub fn changes(source: &Bundle, proposals: &[Proposal], choices: &BTreeMap<Strin
             Some(Fix::Remove) => None,
             Some(Fix::Keep) | None => continue,
         };
-        out.entry(p.finding.file.clone()).or_default().insert(p.finding.raw.clone(), new);
+        out.entry(p.finding.file.clone())
+            .or_default()
+            .insert(p.finding.raw.clone(), new);
     }
     out
 }
 
 fn embed(source: &Bundle, file: &str) -> Option<String> {
     let path = BundlePath::new(file).ok()?;
-    let mime = if path.extension() == "json" { "application/json" } else { "text/plain" };
-    Some(format!("data:{mime};base64,{}", STANDARD.encode(source.files.get(&path)?)))
+    let mime = if path.extension() == "json" {
+        "application/json"
+    } else {
+        "text/plain"
+    };
+    Some(format!(
+        "data:{mime};base64,{}",
+        STANDARD.encode(source.files.get(&path)?)
+    ))
 }
 
 /// Returns the repaired copy, or the first file that could not be rewritten.

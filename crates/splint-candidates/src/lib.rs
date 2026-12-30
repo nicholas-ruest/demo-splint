@@ -26,11 +26,18 @@ pub struct Proposal {
 
 fn point(finding: &Finding, to: &BundlePath) -> Fix {
     match finding.kind {
-        RefKind::Data => Fix::Embed { file: to.as_str().to_owned() },
+        RefKind::Data => Fix::Embed {
+            file: to.as_str().to_owned(),
+        },
         _ => {
             // `sprite.svg#icon` must keep its fragment.
-            let suffix = finding.raw.find(['?', '#']).map_or("", |at| &finding.raw[at..]);
-            Fix::Point { target: format!("{}{suffix}", relative(&finding.base, to)) }
+            let suffix = finding
+                .raw
+                .find(['?', '#'])
+                .map_or("", |at| &finding.raw[at..]);
+            Fix::Point {
+                target: format!("{}{suffix}", relative(&finding.base, to)),
+            }
         }
     }
 }
@@ -48,21 +55,30 @@ fn wanted_name(raw: &str) -> String {
 
 pub fn propose(bundle: &Bundle, finding: &Finding) -> Proposal {
     let name = wanted_name(&finding.raw);
-    let ext = name.rsplit_once('.').map(|x| x.1.to_ascii_lowercase()).unwrap_or_default();
+    let ext = name
+        .rsplit_once('.')
+        .map(|x| x.1.to_ascii_lowercase())
+        .unwrap_or_default();
     let local = match resolve(&finding.base, &finding.raw) {
         Target::Local { path, .. } => Some(path),
         _ => None,
     };
     let exact: Vec<&BundlePath> = match (finding.defect, &local) {
         (Defect::RootedPath | Defect::Backslash | Defect::NeedsServer, Some(p)) => vec![p],
-        (Defect::CaseMismatch, Some(p)) => {
-            bundle.files.keys().filter(|k| k.as_str().eq_ignore_ascii_case(p.as_str())).collect()
-        }
+        (Defect::CaseMismatch, Some(p)) => bundle
+            .files
+            .keys()
+            .filter(|k| k.as_str().eq_ignore_ascii_case(p.as_str()))
+            .collect(),
         _ => Vec::new(),
     };
     let mut near: Vec<&BundlePath> = exact.clone();
     if near.is_empty() {
-        near = bundle.files.keys().filter(|k| k.file_name().eq_ignore_ascii_case(&name)).collect();
+        near = bundle
+            .files
+            .keys()
+            .filter(|k| k.file_name().eq_ignore_ascii_case(&name))
+            .collect();
     }
     if near.is_empty() && !ext.is_empty() {
         // `lib.min.js` versus `lib-4.2.js`: same family, same type.
@@ -70,7 +86,11 @@ pub fn propose(bundle: &Bundle, finding: &Finding) -> Proposal {
         near = bundle
             .files
             .keys()
-            .filter(|k| k.extension() == ext && (stem(k.file_name()).starts_with(&want) || want.starts_with(&stem(k.file_name()))))
+            .filter(|k| {
+                k.extension() == ext
+                    && (stem(k.file_name()).starts_with(&want)
+                        || want.starts_with(&stem(k.file_name())))
+            })
             .collect();
     }
     near.truncate(5);
@@ -79,7 +99,11 @@ pub fn propose(bundle: &Bundle, finding: &Finding) -> Proposal {
         near.clear();
     }
     let mut options: Vec<Fix> = near.iter().map(|p| point(finding, p)).collect();
-    let exact = if finding.kind == RefKind::Module { Vec::new() } else { exact };
+    let exact = if finding.kind == RefKind::Module {
+        Vec::new()
+    } else {
+        exact
+    };
     let automatic = match (exact.as_slice(), finding.defect) {
         ([one], _) => Some(point(finding, one)),
         // Connection hints never carry content.
@@ -88,7 +112,11 @@ pub fn propose(bundle: &Bundle, finding: &Finding) -> Proposal {
     };
     options.push(Fix::Remove);
     options.push(Fix::Keep);
-    Proposal { finding: finding.clone(), options, automatic }
+    Proposal {
+        finding: finding.clone(),
+        options,
+        automatic,
+    }
 }
 
 #[cfg(test)]
@@ -96,16 +124,30 @@ mod tests {
     use super::*;
     fn finding(file: &str, raw: &str, defect: Defect) -> Finding {
         let file = BundlePath::new(file).unwrap();
-        Finding { id: splint_diagnose::finding_id(&file, raw), base: file.clone(), file, raw: raw.into(), kind: RefKind::Script, group: None, defect }
+        Finding {
+            id: splint_diagnose::finding_id(&file, raw),
+            base: file.clone(),
+            file,
+            raw: raw.into(),
+            kind: RefKind::Script,
+            group: None,
+            defect,
+        }
     }
     #[test]
     fn script_fetch_repair_is_relative_to_the_page() {
         let mut b = Bundle::default();
-        b.files.insert(BundlePath::new("data/Rooms.json").unwrap(), vec![]);
+        b.files
+            .insert(BundlePath::new("data/Rooms.json").unwrap(), vec![]);
         let mut f = finding("js/app.js", "data/rooms.json", Defect::CaseMismatch);
         f.base = BundlePath::new("index.html").unwrap();
         f.kind = RefKind::Data;
-        assert_eq!(propose(&b, &f).automatic, Some(Fix::Embed { file: "data/Rooms.json".into() }));
+        assert_eq!(
+            propose(&b, &f).automatic,
+            Some(Fix::Embed {
+                file: "data/Rooms.json".into()
+            })
+        );
     }
     #[test]
     fn unique_exact_is_automatic_and_similar_is_not() {
@@ -113,10 +155,30 @@ mod tests {
         for n in ["js/App.js", "vendor/chart-4.js"] {
             b.files.insert(BundlePath::new(n).unwrap(), vec![]);
         }
-        let case = propose(&b, &finding("pages/a.html", "../js/app.js", Defect::CaseMismatch));
-        assert_eq!(case.automatic, Some(Fix::Point { target: "../js/App.js".into() }));
-        let cdn = propose(&b, &finding("index.html", "https://c.example/chart.min.js", Defect::RemoteOnline));
+        let case = propose(
+            &b,
+            &finding("pages/a.html", "../js/app.js", Defect::CaseMismatch),
+        );
+        assert_eq!(
+            case.automatic,
+            Some(Fix::Point {
+                target: "../js/App.js".into()
+            })
+        );
+        let cdn = propose(
+            &b,
+            &finding(
+                "index.html",
+                "https://c.example/chart.min.js",
+                Defect::RemoteOnline,
+            ),
+        );
         assert_eq!(cdn.automatic, None);
-        assert_eq!(cdn.options[0], Fix::Point { target: "vendor/chart-4.js".into() });
+        assert_eq!(
+            cdn.options[0],
+            Fix::Point {
+                target: "vendor/chart-4.js".into()
+            }
+        );
     }
 }

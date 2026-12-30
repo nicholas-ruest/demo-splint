@@ -37,7 +37,11 @@ fn case(rng: &mut Rng) -> Case {
         .map(|_| {
             (0..1 + rng.below(6))
                 .map(|_| {
-                    let width = if rng.below(100) < 30 { 2 + rng.below(2) } else { 1 };
+                    let width = if rng.below(100) < 30 {
+                        2 + rng.below(2)
+                    } else {
+                        1
+                    };
                     (0..width)
                         .map(|_| match rng.below(100) {
                             0..=34 => Slot::Fixed(true),
@@ -91,7 +95,13 @@ pub fn run(seed: u64, cases: usize) -> Report {
     let (mut base, mut cand, mut bad) = (0, 0, 0);
     for _ in 0..cases {
         let c = case(&mut rng);
-        let all: BTreeSet<usize> = c.steps.iter().flatten().flatten().filter_map(|a| if let Slot::Var(v) = a { Some(*v) } else { None }).collect();
+        let all: BTreeSet<usize> = c
+            .steps
+            .iter()
+            .flatten()
+            .flatten()
+            .filter_map(|a| if let Slot::Var(v) = a { Some(*v) } else { None })
+            .collect();
         base += all.len();
         let full: BTreeMap<usize, bool> = all.iter().map(|v| (*v, c.truth[*v])).collect();
         let expected: Vec<Truth> = requirements(&c, &full).iter().map(verdict).collect();
@@ -109,8 +119,20 @@ pub fn run(seed: u64, cases: usize) -> Report {
             cand += 1;
         }
     }
-    let reduction = if base == 0 { 0.0 } else { 100.0 * (base - cand) as f64 / base as f64 };
-    Report { seed, cases, baseline_questions: base, candidate_questions: cand, reduction_percent: reduction, verdict_mismatches: bad, passes_threshold: bad == 0 && reduction >= 25.0 }
+    let reduction = if base == 0 {
+        0.0
+    } else {
+        100.0 * (base - cand) as f64 / base as f64
+    };
+    Report {
+        seed,
+        cases,
+        baseline_questions: base,
+        candidate_questions: cand,
+        reduction_percent: reduction,
+        verdict_mismatches: bad,
+        passes_threshold: bad == 0 && reduction >= 25.0,
+    }
 }
 
 #[cfg(test)]

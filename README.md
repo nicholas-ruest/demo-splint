@@ -11,7 +11,7 @@
 <img src="docs/assets/mobile.png" alt="The same step on a phone" width="300">
 
 ## Who it is for
-A solutions engineer or consultant who has a static demo (HTML, CSS, JavaScript, assets) and has to show it offline tomorrow. Typical faults: a stylesheet whose name differs in capitals, Windows backslashes, `/root` paths, a script from a CDN, data fetched from a server that only runs on the author's machine.
+A solutions engineer or consultant who has a static demo (HTML, CSS, JavaScript, assets) and has to show it offline tomorrow. The export is meant to be opened straight from a folder. Typical faults: a stylesheet whose name differs in capitals, Windows backslashes, `/root` paths, a script from a CDN, data fetched from a server that only runs on the author's machine, or any `fetch` of a local file (browsers block it from a folder, so the data is built into the script).
 
 ## What you do
 1. Open the ZIP (the fictional *Harbourline* sample is loaded on first visit).
@@ -55,7 +55,7 @@ flowchart LR
   decisions --> session
   app --- wasm --- UI[TypeScript view]
 ```
-All rules are Rust (21 crates). TypeScript renders the serialized view and sends commands. Decisions are recorded in [25 ADRs](docs/adr); boundaries in [docs/contexts.md](docs/contexts.md).
+All rules are Rust (21 crates). TypeScript renders the serialized view and sends commands. Decisions are recorded in [26 ADRs](docs/adr); boundaries in [docs/contexts.md](docs/contexts.md).
 
 ## The method, and what was measured
 A repair question is asked only if two answers to it could change whether some step loads. This adapts the *necessary cell* definition from [Farsight](https://arxiv.org/abs/2612.38503) (v1, 2026-12-23) to an AND-of-OR formula over page resources. It is **not** an implementation of Farsight's database engine, and pruning an AND-OR formula is not new in itself.
@@ -66,7 +66,7 @@ A repair question is asked only if two answers to it could change whether some s
 | Candidate: ask only necessary ones | 5579 (−34.5%) |
 | Step verdicts that differ from answering everything | 0 |
 
-Threshold, fixed before the held-out run: no differing verdicts and at least 25% fewer ([preregistration](docs/preregistration.md)). The baseline is simple, the cases come from the same generator as development, and nothing here measures user time or how often real bundles contain alternatives.
+Threshold, fixed before the held-out run: no differing verdicts and at least 25% fewer ([preregistration](docs/preregistration.md)). **The baseline is weak.** It asks even about steps already broken or already satisfied; the candidate is what straightforward local pruning of an AND-of-OR formula gives, so no advantage over that is claimed. The cases come from the same generator as development, and nothing here measures user time or how often real bundles contain alternatives.
 
 ## Run and verify
 Needs Rust with `wasm32-unknown-unknown`, `wasm-pack`, `cargo-audit`, Node 22.
@@ -77,14 +77,15 @@ cd web && npm ci && npm run wasm && npm run dev   # try it
 ```
 
 ## Privacy and security
-Nothing is uploaded. Only your repair choices are kept, in this browser's local storage. ZIPs are limited to 8 MB, 800 files and 24 MB unpacked. Previews run without same-origin access under a `default-src 'none'` policy. The receipt is not signed.
+Nothing is uploaded. Only your repair choices are kept, in this browser's local storage. ZIPs are limited to 8 MB, 800 files and 24 MB unpacked. Previews run without same-origin access under a `default-src 'none'` policy, and the app's own `frame-src 'none'` stops a previewed page navigating out; both are tested with a local listener. The exported ZIP runs your demo's scripts unrestricted, as before. The receipt is not signed.
 
 ## Limits
-Checks that files load, not that the product behaves. Not seen: URLs built at run time, `srcset`, CSS in `style` attributes, click interactions, server APIs. ES modules that import each other do not run in the preview. A removed dependency may remove a feature.
+Checks that files load, not that the product behaves. Not seen: URLs built at run time, `new URL()`, `import.meta`, other attributes that scripts read, click interactions, server APIs. ES modules and workers cannot run from a folder and are not repaired; you can only remove or keep them, so bundled single-page apps that rely on them need a local server. A script that does not parse is reported as unchecked. A removed dependency may remove a feature.
 
 ## Not met
 - Ruvnet integrations: 0 of 3.
 - Enterprise integrations: 1 of 3 by a strict reading.
+- Independent review found false "works" verdicts, a navigation escape, wrong-text rewrites and hostile-input hangs. Those were fixed; it also judged that a green verdict is only a preflight, which is the honest reading.
 - Full domain-driven bounded contexts: 6 of 10.
 - No head-to-head with existing tools; no novelty claim.
 - Core Memory was consulted as unscreened background only; no outcome was recorded to it.

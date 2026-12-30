@@ -10,7 +10,11 @@ pub struct Limits {
 }
 impl Default for Limits {
     fn default() -> Self {
-        Self { archive_bytes: 8 << 20, files: 800, total_bytes: 24 << 20 }
+        Self {
+            archive_bytes: 8 << 20,
+            files: 800,
+            total_bytes: 24 << 20,
+        }
     }
 }
 
@@ -83,7 +87,10 @@ pub fn read_zip(bytes: &[u8], limits: Limits) -> Result<Bundle, IntakeError> {
         .filter(|r| entries.iter().all(|(n, _)| n.starts_with(r.as_str())));
     let mut bundle = Bundle::default();
     for (name, data) in entries {
-        let short = root.as_deref().and_then(|r| name.strip_prefix(r)).unwrap_or(&name);
+        let short = root
+            .as_deref()
+            .and_then(|r| name.strip_prefix(r))
+            .unwrap_or(&name);
         let path = BundlePath::new(short).map_err(|_| IntakeError::UnsafeName(name.clone()))?;
         if bundle.files.insert(path, data).is_some() {
             return Err(IntakeError::Duplicate(name));
@@ -102,23 +109,39 @@ mod tests {
     fn zip_of(entries: &[(&str, &str)]) -> Vec<u8> {
         let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
         for (n, b) in entries {
-            w.start_file(*n, zip::write::SimpleFileOptions::default()).unwrap();
+            w.start_file(*n, zip::write::SimpleFileOptions::default())
+                .unwrap();
             w.write_all(b.as_bytes()).unwrap();
         }
         w.finish().unwrap().into_inner()
     }
     #[test]
     fn strips_shared_root() {
-        let b = read_zip(&zip_of(&[("demo/index.html", "x"), ("demo/a.js", "y")]), Limits::default()).unwrap();
-        assert!(b.files.contains_key(&BundlePath::new("index.html").unwrap()));
+        let b = read_zip(
+            &zip_of(&[("demo/index.html", "x"), ("demo/a.js", "y")]),
+            Limits::default(),
+        )
+        .unwrap();
+        assert!(b
+            .files
+            .contains_key(&BundlePath::new("index.html").unwrap()));
     }
     #[test]
     fn rejects_hostile_archives() {
         let d = Limits::default();
         assert_eq!(read_zip(b"nope", d), Err(IntakeError::NotZip));
-        assert!(matches!(read_zip(&zip_of(&[("../evil", "x")]), d), Err(IntakeError::UnsafeName(_))));
-        let small = Limits { total_bytes: 3, ..d };
-        assert_eq!(read_zip(&zip_of(&[("a", "xxxxxxxx")]), small), Err(IntakeError::TooLarge));
+        assert!(matches!(
+            read_zip(&zip_of(&[("../evil", "x")]), d),
+            Err(IntakeError::UnsafeName(_))
+        ));
+        let small = Limits {
+            total_bytes: 3,
+            ..d
+        };
+        assert_eq!(
+            read_zip(&zip_of(&[("a", "xxxxxxxx")]), small),
+            Err(IntakeError::TooLarge)
+        );
         assert_eq!(read_zip(&zip_of(&[]), d), Err(IntakeError::Empty));
     }
 }

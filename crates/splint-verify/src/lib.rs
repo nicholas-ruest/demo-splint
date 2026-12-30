@@ -20,9 +20,18 @@ pub struct StepResult {
 }
 
 /// Build one step's requirement. `open` names findings still awaiting a decision.
-pub fn requirement(bundle: &Bundle, graph: &Graph, page: &BundlePath, open: &BTreeSet<String>) -> (Requirement, Vec<String>, usize) {
+pub fn requirement(
+    bundle: &Bundle,
+    graph: &Graph,
+    page: &BundlePath,
+    open: &BTreeSet<String>,
+) -> (Requirement, Vec<String>, usize) {
     if !bundle.files.contains_key(page) {
-        return (vec![vec![Atom::Broken]], vec![format!("journey|{}", page.as_str())], 0);
+        return (
+            vec![vec![Atom::Broken]],
+            vec![format!("journey|{}", page.as_str())],
+            0,
+        );
     }
     let closure = graph.closure(page);
     let mut single = Requirement::new();
@@ -57,7 +66,12 @@ pub fn requirement(bundle: &Bundle, graph: &Graph, page: &BundlePath, open: &BTr
     (single, blockers.into_iter().collect(), closure.len())
 }
 
-pub fn replay(bundle: &Bundle, graph: &Graph, journey: &Journey, open: &BTreeSet<String>) -> (Vec<StepResult>, Vec<Requirement>) {
+pub fn replay(
+    bundle: &Bundle,
+    graph: &Graph,
+    journey: &Journey,
+    open: &BTreeSet<String>,
+) -> (Vec<StepResult>, Vec<Requirement>) {
     let mut steps = Vec::new();
     let mut reqs = Vec::new();
     for s in &journey.steps {
@@ -69,14 +83,23 @@ pub fn replay(bundle: &Bundle, graph: &Graph, journey: &Journey, open: &BTreeSet
         if truth == Truth::Works {
             blockers.clear();
         }
-        let closure = BundlePath::new(&s.page).map(|p| graph.closure(&p)).unwrap_or_default();
+        let closure = BundlePath::new(&s.page)
+            .map(|p| graph.closure(&p))
+            .unwrap_or_default();
         let unchecked = graph
             .issues
             .iter()
             .filter(|i| closure.iter().any(|f| f.as_str() == i.file))
             .map(|i| i.file.clone())
             .collect();
-        steps.push(StepResult { title: s.title.clone(), page: s.page.clone(), truth, blockers, resources, unchecked });
+        steps.push(StepResult {
+            title: s.title.clone(),
+            page: s.page.clone(),
+            truth,
+            blockers,
+            resources,
+            unchecked,
+        });
         reqs.push(req);
     }
     (steps, reqs)
@@ -90,10 +113,22 @@ mod tests {
     fn alternative_source_keeps_step_working() {
         let mut b = Bundle::default();
         let p = |s: &str| BundlePath::new(s).unwrap();
-        b.files.insert(p("index.html"), b"<video><source src=a.webm><source src=a.mp4></video>".to_vec());
+        b.files.insert(
+            p("index.html"),
+            b"<video><source src=a.webm><source src=a.mp4></video>".to_vec(),
+        );
         b.files.insert(p("a.mp4"), vec![0]);
         let g = splint_graph::build(&b);
-        let j = Journey { steps: vec![Step { title: "t".into(), page: "index.html".into() }], origin: String::new() };
-        assert_eq!(replay(&b, &g, &j, &BTreeSet::new()).0[0].truth, Truth::Works);
+        let j = Journey {
+            steps: vec![Step {
+                title: "t".into(),
+                page: "index.html".into(),
+            }],
+            origin: String::new(),
+        };
+        assert_eq!(
+            replay(&b, &g, &j, &BTreeSet::new()).0[0].truth,
+            Truth::Works
+        );
     }
 }

@@ -25,7 +25,11 @@ pub struct Graph {
 }
 
 /// Script fetches resolve against the document, not the script file.
-fn base_for(file: &BundlePath, reference: &RawRef, pages: &BTreeMap<BundlePath, BundlePath>) -> BundlePath {
+fn base_for(
+    file: &BundlePath,
+    reference: &RawRef,
+    pages: &BTreeMap<BundlePath, BundlePath>,
+) -> BundlePath {
     if reference.kind == RefKind::Data {
         if let Some(page) = pages.get(file) {
             return page.clone();
@@ -42,7 +46,10 @@ pub fn build(bundle: &Bundle) -> Graph {
         if !matches!(ext.as_str(), "html" | "htm" | "css" | "js" | "mjs") {
             continue;
         }
-        let issue = |m: String| ScanIssue { file: path.as_str().into(), message: m };
+        let issue = |m: String| ScanIssue {
+            file: path.as_str().into(),
+            message: m,
+        };
         let Some(text) = bundle.text(path) else {
             issues.push(issue("not UTF-8; references were not scanned".into()));
             continue;
@@ -62,7 +69,9 @@ pub fn build(bundle: &Bundle) -> Graph {
                         match splint_js::scan(js) {
                             Ok(found) => refs.extend(found),
                             Err(_) if js.trim_start().starts_with(['{', '[', '<']) => {}
-                            Err(e) => issues.push(issue(format!("inline script did not parse: {e}"))),
+                            Err(e) => {
+                                issues.push(issue(format!("inline script did not parse: {e}")))
+                            }
                         }
                     }
                     refs
@@ -92,7 +101,12 @@ pub fn build(bundle: &Bundle) -> Graph {
                 .map(|reference| {
                     let base = base_for(&file, &reference, &pages);
                     let target = resolve(&base, &reference.raw);
-                    Edge { from: file.clone(), base, reference, target }
+                    Edge {
+                        from: file.clone(),
+                        base,
+                        reference,
+                        target,
+                    }
                 })
                 .collect();
             (file, es)
@@ -129,11 +143,17 @@ mod tests {
     fn fetch_resolves_against_page() {
         let mut b = Bundle::default();
         let p = |s: &str| BundlePath::new(s).unwrap();
-        b.files.insert(p("index.html"), b"<script src=js/app.js></script><a href=next.html>n</a>".to_vec());
-        b.files.insert(p("js/app.js"), b"fetch('data.json')".to_vec());
+        b.files.insert(
+            p("index.html"),
+            b"<script src=js/app.js></script><a href=next.html>n</a>".to_vec(),
+        );
+        b.files
+            .insert(p("js/app.js"), b"fetch('data.json')".to_vec());
         b.files.insert(p("next.html"), b"<p>".to_vec());
         let g = build(&b);
-        assert!(matches!(&g.edges[&p("js/app.js")][0].target, Target::Local { path, .. } if *path == p("data.json")));
+        assert!(
+            matches!(&g.edges[&p("js/app.js")][0].target, Target::Local { path, .. } if *path == p("data.json"))
+        );
         assert!(!g.closure(&p("index.html")).contains(&p("next.html")));
     }
 }

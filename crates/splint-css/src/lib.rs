@@ -19,8 +19,16 @@ fn walk(p: &mut Parser<'_, '_>, hits: &mut Vec<Hit>, font: bool, group: &mut u32
     loop {
         p.skip_whitespace();
         let start = p.position().byte_index();
-        let Ok(token) = p.next_including_whitespace_and_comments().cloned() else { break };
-        let kind = if in_font { RefKind::Font } else if import { RefKind::Style } else { RefKind::Image };
+        let Ok(token) = p.next_including_whitespace_and_comments().cloned() else {
+            break;
+        };
+        let kind = if in_font {
+            RefKind::Font
+        } else if import {
+            RefKind::Style
+        } else {
+            RefKind::Image
+        };
         let grp = in_font.then_some(*group);
         match token {
             Token::AtKeyword(ref k) if k.eq_ignore_ascii_case("font-face") => {
@@ -29,11 +37,29 @@ fn walk(p: &mut Parser<'_, '_>, hits: &mut Vec<Hit>, font: bool, group: &mut u32
             }
             Token::AtKeyword(ref k) if k.eq_ignore_ascii_case("import") => import = true,
             Token::UnquotedUrl(ref u) => {
-                hits.push(Hit { start, end: p.position().byte_index(), url_form: true, r: RawRef { raw: u.to_string(), kind, group: grp } });
+                hits.push(Hit {
+                    start,
+                    end: p.position().byte_index(),
+                    url_form: true,
+                    r: RawRef {
+                        raw: u.to_string(),
+                        kind,
+                        group: grp,
+                    },
+                });
                 import = false;
             }
             Token::QuotedString(ref s) if import => {
-                hits.push(Hit { start, end: p.position().byte_index(), url_form: false, r: RawRef { raw: s.to_string(), kind, group: grp } });
+                hits.push(Hit {
+                    start,
+                    end: p.position().byte_index(),
+                    url_form: false,
+                    r: RawRef {
+                        raw: s.to_string(),
+                        kind,
+                        group: grp,
+                    },
+                });
                 import = false;
             }
             Token::Function(ref f) if f.eq_ignore_ascii_case("url") => {
@@ -44,7 +70,16 @@ fn walk(p: &mut Parser<'_, '_>, hits: &mut Vec<Hit>, font: bool, group: &mut u32
                     Ok::<_, cssparser::ParseError<'_, ()>>(())
                 });
                 if let Some(raw) = value {
-                    hits.push(Hit { start, end: p.position().byte_index(), url_form: true, r: RawRef { raw, kind, group: grp } });
+                    hits.push(Hit {
+                        start,
+                        end: p.position().byte_index(),
+                        url_form: true,
+                        r: RawRef {
+                            raw,
+                            kind,
+                            group: grp,
+                        },
+                    });
                 }
                 import = false;
             }
@@ -83,8 +118,16 @@ pub fn rewrite(css: &str, changes: &BTreeMap<String, Option<String>>) -> String 
     let mut out = css.to_owned();
     for h in hits(css).into_iter().rev() {
         if let Some(change) = changes.get(&h.r.raw) {
-            let new = change.as_deref().unwrap_or("data:,").replace('\\', "\\\\").replace('"', "\\\"");
-            let text = if h.url_form { format!("url(\"{new}\")") } else { format!("\"{new}\"") };
+            let new = change
+                .as_deref()
+                .unwrap_or("data:,")
+                .replace('\\', "\\\\")
+                .replace('"', "\\\"");
+            let text = if h.url_form {
+                format!("url(\"{new}\")")
+            } else {
+                format!("\"{new}\"")
+            };
             out.replace_range(h.start..h.end, &text);
         }
     }
@@ -98,13 +141,26 @@ mod tests {
     #[test]
     fn finds_only_real_urls() {
         let r = scan(CSS);
-        assert_eq!(r.iter().map(|r| r.raw.as_str()).collect::<Vec<_>>(), ["a.css", "f.woff2", "f.woff", "x.png"]);
+        assert_eq!(
+            r.iter().map(|r| r.raw.as_str()).collect::<Vec<_>>(),
+            ["a.css", "f.woff2", "f.woff", "x.png"]
+        );
         assert_eq!(r[1].group, r[2].group);
         assert!(r[1].group.is_some() && r[3].group.is_none());
     }
     #[test]
     fn rewrites_in_place() {
-        let out = rewrite(CSS, &BTreeMap::from([("x.png".into(), Some("img/x.png".into())), ("a.css".into(), Some("b.css".into()))]));
-        assert!(out.contains("url(\"img/x.png\")") && out.contains("@import \"b.css\"") && out.contains("content:'url(no)'"));
+        let out = rewrite(
+            CSS,
+            &BTreeMap::from([
+                ("x.png".into(), Some("img/x.png".into())),
+                ("a.css".into(), Some("b.css".into())),
+            ]),
+        );
+        assert!(
+            out.contains("url(\"img/x.png\")")
+                && out.contains("@import \"b.css\"")
+                && out.contains("content:'url(no)'")
+        );
     }
 }
