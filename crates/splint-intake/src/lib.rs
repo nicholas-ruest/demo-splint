@@ -68,6 +68,7 @@ pub fn read_zip(bytes: &[u8], limits: Limits) -> Result<Bundle, IntakeError> {
     let root = entries
         .first()
         .and_then(|(n, _)| n.split_once('/'))
+        .filter(|(r, _)| !matches!(*r, "" | "." | ".."))
         .map(|(r, _)| format!("{r}/"))
         .filter(|r| entries.iter().all(|(n, _)| n.starts_with(r.as_str())));
     let mut bundle = Bundle::default();
