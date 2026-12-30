@@ -1,0 +1,310 @@
+import './style.css';
+import init, { Session } from './wasm/splint_wasm';
+import { choice, problem, state } from './copy';
+import type { Fix, Step, View } from './types';
+
+const el = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
+const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''): HTMLElementTagNameMap[K] => {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+};
+const frame = el<HTMLIFrameElement>('preview');
+const MAX_BYTES = 8 * 1024 * 1024;
+
+let session: Session | undefined;
+let view: View;
+let name = '';
+let step = 0;
+let repaired = true;
+let timer: number | undefined;
+let resumable: string | null = null;
+
+const key = () => `demo-splint:v1:${view.source_sha256}`;
+const read = (): View => JSON.parse(session!.view()) as View;
+
+function notice(message: string, action?: { label: string; run: () => void }) {
+  const box = el('notice');
+  box.replaceChildren(make('span', message));
+  if (action) {
+    const b = make('button', action.label);
+    b.type = 'button';
+    b.onclick = action.run;
+    box.append(b);
+  }
+  const close = make('button', 'Dismiss');
+  close.type = 'button';
+  close.onclick = () => (box.hidden = true);
+  box.append(close);
+  box.hidden = false;
+}
+
+function persist() {
+  try {
+    localStorage.setItem(key(), session!.save());
+  } catch {
+    notice('This browser is not saving your choices. Export before closing the tab.');
+  }
+}
+
+/** Swap in a new demo only after it has fully opened; otherwise keep the current one. */
+function open(bytes: Uint8Array, label: string) {
+  let next: Session | undefined;
+  try {
+    next = new Session(bytes);
+    JSON.parse(next.view());
+  } catch (error) {
+    next?.free();
+    notice(`Could not open ${label}: ${(error as Error).message}.${session ? ` ${name} is still loaded.` : ''}`);
+    return;
+  }
+  stop();
+  session?.free();
+  session = next;
+  name = label;
+  step = 0;
+  repaired = true;
+  el('notice').hidden = true;
+  view = read();
+  resumable = localStorage.getItem(key());
+  if (resumable && !resumable.includes('"Decided"')) resumable = null;
+  if (resumable) {
+    notice('You made repair choices on this demo earlier.', {
+      label: 'Restore them',
+      run: () => {
+        try {
+          session!.restore(resumable!);
+          el('notice').hidden = true;
+          refresh();
+        } catch (error) {
+          notice(`Those choices could not be restored: ${(error as Error).message}.`);
+        }
+      },
+    });
+  }
+  render();
+}
+
+function refresh() {
+  view = read();
+  render();
+}
+
+function sealed(index: number, after: boolean): string | null {
+  try {
+    return session!.preview(index, after);
+  } catch {
+    return null;
+  }
+}
+
+function show(index: number) {
+  step = Math.max(0, Math.min(index, view.after.length - 1));
+  const list = repaired ? view.after : view.before;
+  const current = list[step]!;
+  el('step-title').textContent = `${step + 1}. ${current.title}`;
+  const html = sealed(step, repaired);
+  const empty = el('screen-empty');
+  empty.hidden = html !== null;
+  empty.textContent = `${current.page} is not in this ZIP, so there is nothing to show for this step.`;
+  frame.hidden = html === null;
+  frame.srcdoc = html ?? '';
+  const verdict = el('verdict');
+  verdict.textContent = `${state[current.truth]} · ${current.page}`;
+  verdict.dataset.truth = current.truth;
+  document.querySelector('.screen')!.setAttribute('data-truth', current.truth);
+  el<HTMLButtonElement>('prev').disabled = step === 0;
+  el<HTMLButtonElement>('next').disabled = step === view.after.length - 1;
+  el('reel').querySelectorAll('button').forEach((b, i) => {
+    if (i === step) b.setAttribute('aria-current', 'step');
+    else b.removeAttribute('aria-current');
+  });
+  el('reel').querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function reel() {
+  const list = repaired ? view.after : view.before;
+  el('reel').replaceChildren(
+    ...list.map((s: Step, i) => {
+      const item = make('li');
+      const button = make('button');
+      button.type = 'button';
+      button.dataset.truth = s.truth;
+      button.onclick = () => {
+        stop();
+        show(i);
+      };
+      const thumb = make('span', '', 'thumb');
+      thumb.setAttribute('aria-hidden', 'true');
+      const html = i < 12 ? sealed(i, repaired) : null;
+      if (html) {
+        const mini = make('iframe');
+        mini.setAttribute('sandbox', '');
+        mini.tabIndex = -1;
+        mini.title = '';
+        mini.srcdoc = html;
+        thumb.append(mini);
+      }
+      button.append(thumb, make('span', `${i + 1}. ${s.title}`, 'name'), make('span', state[s.truth], 'state'));
+      item.append(button);
+      return item;
+    }),
+  );
+}
+
+function decide(id: string, fix: Fix) {
+  try {
+    session!.decide(id, JSON.stringify(fix));
+  } catch (error) {
+    notice((error as Error).message);
+    return;
+  }
+  repaired = true;
+  persist();
+  view = read();
+  // Stay on the step while it still needs you; otherwise move to the next one that does.
+  if (view.after[step]?.truth !== 'Open') {
+    const open = view.after.findIndex((s) => s.truth === 'Open');
+    if (open >= 0) step = open;
+  }
+  render();
+  (el('ask').querySelector('button') ?? el('export')).focus();
+}
+
+function panel() {
+  const ask = el('ask');
+  const done = el('done');
+  const byId = new Map(view.proposals.map((p) => [p.finding.id, p]));
+  const fine = view.after.filter((s) => s.truth === 'Works').length;
+  const total = view.after.length;
+  const id = view.questions[0];
+  if (id) {
+    const p = byId.get(id)!;
+    const n = view.questions.length;
+    const block = [
+      make('h2', n === 1 ? 'One choice left' : `${n} choices to make`),
+      make('p', problem(p.finding), 'problem'),
+      make('code', p.finding.raw),
+    ];
+    const options = make('div', '', 'options');
+    for (const fix of p.options) {
+      const { label, detail } = choice(fix);
+      const b = make('button', '', 'option');
+      b.type = 'button';
+      b.append(make('strong', label), make('span', detail));
+      b.onclick = () => decide(id, fix);
+      options.append(b);
+    }
+    const affected = view.after.filter((s) => s.blockers.includes(id)).map((s) => view.after.indexOf(s) + 1);
+    ask.replaceChildren(...block, options, make('p', `Affects step ${affected.join(', ')}.`, 'aside'));
+  } else if (fine === total) {
+    const removed = view.removed.length;
+    ask.replaceChildren(
+      make('h2', `All ${total} steps load offline`),
+      make('p', `Replay the demo once to check it, then export.${removed ? ` ${removed} ${removed === 1 ? 'dependency was' : 'dependencies were'} removed, so check those features by hand.` : ''}`, 'problem'),
+    );
+  } else {
+    ask.replaceChildren(
+      make('h2', `${total - fine} of ${total} steps still broken`),
+      make('p', 'No choices are left that could fix them. Undo a choice, or add the missing files to the ZIP and open it again. You can still export; the receipt lists what is broken.', 'problem'),
+    );
+  }
+  const rows: HTMLElement[] = [];
+  for (const p of view.proposals) {
+    const chosen = view.decided[p.finding.id] ?? p.automatic;
+    if (!chosen) continue;
+    const row = make('li');
+    row.append(make('strong', choice(chosen).label), make('span', `${p.finding.file}: ${p.finding.raw}`), make('em', view.decided[p.finding.id] ? 'your choice' : 'automatic'));
+    rows.push(row);
+  }
+  const list = make('ul');
+  list.append(...rows);
+  const extra: HTMLElement[] = rows.length ? [make('h3', `Repairs applied (${rows.length})`), list] : [];
+  if (view.skippable) extra.push(make('p', `${view.skippable} unresolved ${view.skippable === 1 ? 'reference cannot' : 'references cannot'} change whether any step loads, so you are not asked about ${view.skippable === 1 ? 'it' : 'them'}.`, 'aside'));
+  for (const issue of view.issues) extra.push(make('p', `Not checked: ${issue.file}: ${issue.message}`, 'aside'));
+  done.replaceChildren(...extra);
+}
+
+function render() {
+  const broken = view.before.filter((s) => s.truth !== 'Works').length;
+  el('bundle').textContent = `${name} · ${view.files} files · ${broken ? `${broken} of ${view.before.length} steps failed as received` : `all ${view.before.length} steps loaded as received`} · path ${view.journey_origin === 'authored' ? 'from demo-journey.json' : 'followed from links'}`;
+  el<HTMLButtonElement>('export').disabled = false;
+  el<HTMLButtonElement>('receipt').disabled = false;
+  el<HTMLButtonElement>('undo').disabled = Object.keys(view.decided).length === 0;
+  el('as-received').setAttribute('aria-pressed', String(!repaired));
+  el('repaired').setAttribute('aria-pressed', String(repaired));
+  reel();
+  panel();
+  show(step);
+}
+
+function stop() {
+  window.clearInterval(timer);
+  timer = undefined;
+  el('play').textContent = 'Replay demo';
+}
+
+/** Walk the path like a presenter would, stopping at the first step that fails. */
+function play() {
+  if (timer !== undefined) return stop();
+  const list = () => (repaired ? view.after : view.before);
+  show(0);
+  if (list()[0]!.truth !== 'Works') return;
+  el('play').textContent = 'Stop';
+  timer = window.setInterval(() => {
+    if (step >= view.after.length - 1) return stop();
+    show(step + 1);
+    if (list()[step]!.truth !== 'Works') stop();
+  }, 1600);
+}
+
+function download(data: BlobPart, type: string, file: string) {
+  const a = make('a');
+  a.href = URL.createObjectURL(new Blob([data], { type }));
+  a.download = file;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function main() {
+  await init();
+  const loadSample = () => open(Session.sample_zip(), 'Harbourline sample');
+  el('sample').onclick = loadSample;
+  el<HTMLInputElement>('file').onchange = async (event) => {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (file.size > MAX_BYTES) return notice(`${file.name} is over the 8 MB limit. ${name} is still loaded.`);
+    open(new Uint8Array(await file.arrayBuffer()), file.name);
+  };
+  el('as-received').onclick = () => {
+    stop();
+    repaired = false;
+    render();
+  };
+  el('repaired').onclick = () => {
+    stop();
+    repaired = true;
+    render();
+  };
+  el('prev').onclick = () => (stop(), show(step - 1));
+  el('next').onclick = () => (stop(), show(step + 1));
+  el('play').onclick = play;
+  el('undo').onclick = () => {
+    stop();
+    if (session!.undo()) {
+      persist();
+      refresh();
+    }
+  };
+  el('export').onclick = () => download(session!.export_zip() as Uint8Array<ArrayBuffer>, 'application/zip', 'demo-repaired.zip');
+  el('receipt').onclick = () => download(session!.receipt(), 'application/json', 'demo-splint-receipt.json');
+  loadSample();
+}
+
+main().catch((error: Error) => {
+  notice(`Demo Splint could not start: ${error.message}. It needs a browser with WebAssembly.`);
+  el('step-title').textContent = 'Not running';
+});

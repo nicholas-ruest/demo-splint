@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Replay a broken offline demo, repair what stops it loading, and export a fixed ZIP. Runs in your browser.">
+  <title>Demo Splint — repair an offline demo before the meeting</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231b1d20'/%3E%3Cpath d='M4 11l8-6' stroke='%23fff' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+</head>
+<body>
+  <a class="skip" href="#repair">Skip to repairs</a>
+  <header>
+    <h1>Demo Splint</h1>
+    <p id="bundle">Loading the sample demo…</p>
+    <div class="tools">
+      <label class="button">Open a demo ZIP<input id="file" type="file" accept=".zip,application/zip"></label>
+      <button id="sample" type="button">Reload sample</button>
+      <button id="export" type="button" class="primary" disabled>Export repaired ZIP</button>
+    </div>
+  </header>
+  <div id="notice" role="alert" hidden></div>
+  <main>
+    <section class="stage" aria-labelledby="step-title">
+      <div class="stage-bar">
+        <h2 id="step-title">Preparing…</h2>
+        <div class="versions" role="group" aria-label="Which copy to show">
+          <button id="as-received" type="button" aria-pressed="false">As received</button>
+          <button id="repaired" type="button" aria-pressed="true">With repairs</button>
+        </div>
+      </div>
+      <div class="screen">
+        <iframe id="preview" title="Demo page preview, sealed from the network" sandbox="allow-scripts"></iframe>
+        <p id="screen-empty" hidden></p>
+      </div>
+      <div class="transport">
+        <button id="prev" type="button">Previous</button>
+        <button id="play" type="button">Replay demo</button>
+        <button id="next" type="button">Next</button>
+        <p id="verdict" role="status"></p>
+      </div>
+      <ol id="reel" aria-label="Demo steps"></ol>
+    </section>
+    <aside id="repair" tabindex="-1" aria-label="Repairs">
+      <div id="ask"></div>
+      <div id="done"></div>
+      <footer>
+        <div class="row"><button id="undo" type="button" disabled>Undo last choice</button><button id="receipt" type="button" disabled>Download receipt</button></div>
+        <p>Your files stay in this browser. The preview cannot reach the network. It checks that files load, not that the product behaves. <a href="https://github.com/nicholas-ruest/demo-splint-dream-machine-20261229">Source and limits</a> · MIT</p>
+      </footer>
+    </aside>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
