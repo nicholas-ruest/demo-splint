@@ -13,11 +13,13 @@ Leave modules broken; bundle multi-file module graphs into one classic script; s
 A `<script type="module" src>` whose file is a valid module with no `import`, `export`,
 `import.meta` or top-level `await` becomes a `defer` classic script, and the file is wrapped in a
 strict function. Defer keeps the run order; the wrapper keeps module scope and strict mode.
-Module graphs, workers and inline modules are not converted.
+Module graphs, workers and inline modules are not converted, nor is a file that a classic tag also
+loads or that one page includes twice.
 
 ## Consequences
 Single-chunk builds now open from a folder. Code-split builds still need a server. The exported
-script file differs from the upload, and the receipt lists it as changed.
+script file differs from the upload, and the receipt lists it as changed. `document.currentScript`
+is no longer `null` in the converted file.
 
 ## Evidence
 splint-js::tests::only_self_contained_modules_can_become_classic_scripts,

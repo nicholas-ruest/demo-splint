@@ -77,12 +77,21 @@ pub fn classify(bundle: &Bundle, edge: &Edge) -> Option<Defect> {
 /// One finding per distinct (file, reference text).
 pub fn diagnose(bundle: &Bundle, graph: &Graph) -> Vec<Finding> {
     let mut out: Vec<Finding> = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = std::collections::BTreeMap::new();
     for edge in graph.edges.values().flatten() {
         if let Some(defect) = classify(bundle, edge) {
             let id = finding_id(&edge.from, &edge.reference.raw);
-            if seen.insert(id.clone()) {
-                let r = &edge.reference;
+            let r = &edge.reference;
+            if let Some(&at) = seen.get(&id) {
+                // A preload shares its address with the tag that matters; that tag decides.
+                let first: &mut Finding = &mut out[at];
+                if first.kind == RefKind::Hint {
+                    first.kind = r.kind;
+                    first.group = r.group;
+                    first.defect = defect;
+                }
+            } else {
+                seen.insert(id.clone(), out.len());
                 out.push(Finding {
                     id,
                     file: edge.from.clone(),

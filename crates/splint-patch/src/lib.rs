@@ -150,6 +150,80 @@ mod tests {
         assert!(splint_diagnose::diagnose(&fixed, &clean).is_empty());
     }
 
+    fn repair(files: &[(&str, &str)]) -> (Vec<Proposal>, Bundle) {
+        let mut source = Bundle::default();
+        for (n, body) in files {
+            source
+                .files
+                .insert(BundlePath::new(n).unwrap(), body.as_bytes().to_vec());
+        }
+        let graph = splint_graph::build(&source);
+        let proposals = splint_candidates::propose_all(&source, &graph);
+        let none = BTreeMap::new();
+        let fixed = apply(
+            &source,
+            &changes(&source, &proposals, &none),
+            &classic(&proposals, &none),
+        )
+        .unwrap();
+        (proposals, fixed)
+    }
+
+    fn offers_classic(proposals: &[Proposal]) -> bool {
+        proposals
+            .iter()
+            .flat_map(|p| &p.options)
+            .any(|f| matches!(f, Fix::Classic { .. }))
+    }
+
+    #[test]
+    fn never_wraps_a_shared_or_twice_included_script() {
+        let module = "<script type=module src=app.js></script>";
+        let (p, fixed) = repair(&[
+            ("index.html", module),
+            ("b.html", "<script src=app.js></script>"),
+            ("app.js", "function go(){}"),
+        ]);
+        assert!(!offers_classic(&p));
+        assert_eq!(
+            fixed.text(&BundlePath::new("app.js").unwrap()),
+            Some("function go(){}")
+        );
+        let twice =
+            "<script type=module src=app.js></script><script type=module src=./app.js></script>";
+        assert!(!offers_classic(
+            &repair(&[("index.html", twice), ("app.js", "1")]).0
+        ));
+    }
+
+    #[test]
+    fn a_preload_does_not_hide_or_block_the_entry_script() {
+        for rel in ["modulepreload", "preload as=script crossorigin"] {
+            let html =
+                format!("<link rel={rel} href=app.js><script type=module src=app.js></script>");
+            let (p, fixed) = repair(&[("index.html", &html), ("app.js", "1")]);
+            assert!(offers_classic(&p), "{rel}");
+            let out = fixed.text(&BundlePath::new("index.html").unwrap()).unwrap();
+            assert!(
+                out.contains("defer") && !out.contains("type=module"),
+                "{out}"
+            );
+        }
+    }
+
+    #[test]
+    fn crossorigin_on_srcset_and_media_children_is_repaired() {
+        for html in [
+            "<img crossorigin srcset=\"a.png 1x\">",
+            "<video crossorigin><source src=a.png></video>",
+        ] {
+            let (p, fixed) = repair(&[("index.html", html), ("a.png", "x")]);
+            assert_eq!(p.len(), 1, "{html}");
+            let out = fixed.text(&BundlePath::new("index.html").unwrap()).unwrap();
+            assert!(!out.contains("crossorigin"), "{out}");
+        }
+    }
+
     #[test]
     fn repairs_a_copy_and_leaves_the_upload_untouched() {
         let p = |s: &str| BundlePath::new(s).unwrap();

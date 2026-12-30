@@ -1,6 +1,7 @@
 //! Propose bounded repairs. A proposal is automatic only when exactly one reading is possible.
 use serde::{Deserialize, Serialize};
 use splint_diagnose::{Defect, Finding};
+use splint_graph::Graph;
 use splint_path::{relative, resolve, Target};
 use splint_types::{Bundle, BundlePath, RefKind};
 
@@ -53,6 +54,44 @@ fn stem(name: &str) -> String {
 fn wanted_name(raw: &str) -> String {
     let path = raw.split(['?', '#']).next().unwrap_or(raw);
     path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned()
+}
+
+/// Every finding with its repairs, after ruling out conversions that other pages make unsafe.
+pub fn propose_all(bundle: &Bundle, graph: &Graph) -> Vec<Proposal> {
+    let mut out: Vec<Proposal> = splint_diagnose::diagnose(bundle, graph)
+        .iter()
+        .map(|f| propose(bundle, f))
+        .collect();
+    for p in &mut out {
+        let base = p.finding.base.clone();
+        let unsafe_to_wrap = |fix: &Fix| {
+            matches!(fix, Fix::Classic { target }
+                if matches!(resolve(&base, target), Target::Local { path, .. } if shared(graph, &path)))
+        };
+        if p.automatic.as_ref().is_some_and(unsafe_to_wrap) {
+            p.automatic = None;
+        }
+        p.options.retain(|fix| !unsafe_to_wrap(fix));
+    }
+    out
+}
+
+/// Wrapping would break a classic tag that relies on the file's globals, and converting
+/// two tags on one page would run a module twice that the browser runs once.
+fn shared(graph: &Graph, file: &BundlePath) -> bool {
+    graph.edges.values().any(|edges| {
+        let uses = |kind: RefKind| {
+            edges
+                .iter()
+                .filter(|e| {
+                    e.reference.kind == kind
+                        && matches!(&e.target, Target::Local { path, .. }
+                            if path.as_str().eq_ignore_ascii_case(file.as_str()))
+                })
+                .count()
+        };
+        uses(RefKind::Script) > 0 || uses(RefKind::ModuleScript) > 1
+    })
 }
 
 /// Offered only when the file is where the script tag says (capitals aside) and needs no module features.

@@ -20,6 +20,7 @@ pub struct Receipt<'a> {
 
 pub const NOT_CHECKED: &[&str] = &[
     "URLs assembled at run time",
+    "caption tracks, which browsers do not load from a folder",
     "relative imports between ES modules in the preview",
     "application behaviour, layout and server-side APIs",
 ];

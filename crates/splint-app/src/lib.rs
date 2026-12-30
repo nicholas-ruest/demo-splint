@@ -1,6 +1,6 @@
 //! Workflow use cases. Every command either fully succeeds or leaves the accepted state untouched.
 use serde::Serialize;
-use splint_candidates::{propose, Fix, Proposal};
+use splint_candidates::{propose_all, Fix, Proposal};
 use splint_decisions::Ledger;
 use splint_demand::{necessary, Truth};
 use splint_graph::{Graph, ScanIssue};
@@ -59,10 +59,7 @@ impl Workspace {
             None => splint_journey::infer(&source, &graph),
         }
         .map_err(|e| e.to_string())?;
-        let proposals = splint_diagnose::diagnose(&source, &graph)
-            .iter()
-            .map(|f| propose(&source, f))
-            .collect();
+        let proposals = propose_all(&source, &graph);
         Ok(Self {
             source_sha: source.digest(),
             source,

@@ -31,9 +31,10 @@ fn attrs(tag: &str, rel: &str, kind_attr: &str) -> Vec<(&'static str, RefKind)> 
         "video" => vec![("src", RefKind::Media), ("poster", RefKind::Image)],
         "audio" | "source" | "track" => vec![("src", RefKind::Media)],
         "link" if rel.contains("stylesheet") => vec![("href", RefKind::Style)],
-        "link" if rel.contains("modulepreload") => vec![("href", RefKind::Module)],
         "link"
-            if rel.contains("preconnect")
+            // A preload only warms the cache; the script or import that uses it decides the step.
+            if rel.contains("modulepreload")
+                || rel.contains("preconnect")
                 || rel.contains("prefetch")
                 || rel.contains("preload")
                 || rel.contains("icon") =>
@@ -69,6 +70,7 @@ pub fn scan(html: &str) -> Result<HtmlScan, String> {
     let js = RefCell::new(vec![String::new()]);
     let style_attrs = RefCell::new(Vec::new());
     let group = Cell::new(0u32);
+    let cors_media = RefCell::new(BTreeSet::new());
     rewrite_str(
         html,
         RewriteStrSettings {
@@ -95,13 +97,20 @@ pub fn scan(html: &str) -> Result<HtmlScan, String> {
                     }
                     Ok(())
                 }),
+                element!("video[crossorigin] source, video[crossorigin] track, audio[crossorigin] source", |el| {
+                    if let Some(raw) = el.get_attribute("src") {
+                        cors_media.borrow_mut().insert(raw);
+                    }
+                    Ok(())
+                }),
                 element!("img[srcset], source[srcset]", |el| {
+                    let cors = el.has_attribute("crossorigin");
                     for url in srcset_urls(&el.get_attribute("srcset").unwrap_or_default()) {
                         refs.borrow_mut().push(RawRef {
                             raw: url.to_owned(),
                             kind: RefKind::Image,
                             group: None,
-                            cors: false,
+                            cors,
                         });
                     }
                     Ok(())
@@ -143,8 +152,13 @@ pub fn scan(html: &str) -> Result<HtmlScan, String> {
     let mut inline_css = clean(css.into_inner());
     // A declaration list parses like a rule body, so the same CSS scanner applies.
     inline_css.extend(style_attrs.into_inner());
+    let cors_media = cors_media.into_inner();
+    let mut refs = refs.into_inner();
+    for r in refs.iter_mut().filter(|r| cors_media.contains(&r.raw)) {
+        r.cors = true;
+    }
     Ok(HtmlScan {
-        refs: refs.into_inner(),
+        refs,
         inline_css,
         inline_js: clean(js.into_inner()),
     })
@@ -222,6 +236,14 @@ pub fn rewrite(
                             })
                             .collect();
                         el.set_attribute("srcset", &kept.join(", "))?;
+                        el.remove_attribute("crossorigin");
+                    }
+                    Ok(())
+                }),
+                // A repaired file cannot be fetched in CORS mode from a folder.
+                element!("video[crossorigin], audio[crossorigin]", |el| {
+                    if !changes.is_empty() {
+                        el.remove_attribute("crossorigin");
                     }
                     Ok(())
                 }),
