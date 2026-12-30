@@ -61,3 +61,40 @@ pub fn apply(source: &Bundle, changes: &Changes) -> Result<Bundle, String> {
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use splint_candidates::propose;
+
+    #[test]
+    fn repairs_a_copy_and_leaves_the_upload_untouched() {
+        let p = |s: &str| BundlePath::new(s).unwrap();
+        let mut source = Bundle::default();
+        source.files.insert(
+            p("index.html"),
+            b"<script src=app.js></script><img src=A.png>".to_vec(),
+        );
+        source
+            .files
+            .insert(p("app.js"), b"fetch('d.json')".to_vec());
+        source.files.insert(p("d.json"), b"{}".to_vec());
+        source.files.insert(p("a.png"), vec![1]);
+        let original = source.clone();
+        let graph = splint_graph::build(&source);
+        let proposals: Vec<_> = splint_diagnose::diagnose(&source, &graph)
+            .iter()
+            .map(|f| propose(&source, f))
+            .collect();
+        let fixed = apply(&source, &changes(&source, &proposals, &BTreeMap::new())).unwrap();
+        assert_eq!(source, original);
+        assert_eq!(
+            fixed.text(&p("app.js")),
+            Some("fetch('data:application/json;base64,e30=')")
+        );
+        assert!(fixed
+            .text(&p("index.html"))
+            .unwrap()
+            .contains("src=\"a.png\""));
+    }
+}

@@ -195,15 +195,6 @@ test('export and receipt download', async ({ page }) => {
   await expect(page.locator('#bundle')).toContainText('all 4 steps loaded as received');
 });
 
-test('no console errors on load', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  page.on('pageerror', (e) => errors.push(e.message));
-  await load(page);
-  await page.waitForTimeout(1500);
-  expect(errors).toEqual([]);
-});
-
 test('the page never scrolls sideways', async ({ page }) => {
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   await load(page);

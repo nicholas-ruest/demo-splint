@@ -4,7 +4,9 @@ use splint_app::{sample, Workspace};
 use std::collections::BTreeSet;
 
 fn declared(source: &str, name: &str) -> BTreeSet<String> {
-    let at = source.find(&format!("interface {name} ")).expect("interface");
+    let at = source
+        .find(&format!("interface {name} "))
+        .expect("interface");
     let open = at + source[at..].find('{').expect("open");
     let mut depth = 0;
     let mut top = String::new();
@@ -19,7 +21,10 @@ fn declared(source: &str, name: &str) -> BTreeSet<String> {
             break;
         }
     }
-    top.split(';').filter_map(|f| f.split_once(':')).map(|(k, _)| k.trim().to_owned()).collect()
+    top.split(';')
+        .filter_map(|f| f.split_once(':'))
+        .map(|(k, _)| k.trim().to_owned())
+        .collect()
 }
 
 fn keys(v: &Value) -> BTreeSet<String> {
@@ -28,11 +33,21 @@ fn keys(v: &Value) -> BTreeSet<String> {
 
 #[test]
 fn browser_types_match_serialized_view() {
-    let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/src/types.ts")).unwrap();
-    let view = Workspace::import(&sample::zip().unwrap()).unwrap().view().unwrap();
+    let ts = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../web/src/types.ts"
+    ))
+    .unwrap();
+    let view = Workspace::import(&sample::zip().unwrap())
+        .unwrap()
+        .view()
+        .unwrap();
     let json = serde_json::to_value(&view).unwrap();
     assert_eq!(declared(&ts, "View"), keys(&json));
     assert_eq!(declared(&ts, "Step"), keys(&json["after"][0]));
     assert_eq!(declared(&ts, "Proposal"), keys(&json["proposals"][0]));
-    assert_eq!(declared(&ts, "Finding"), keys(&json["proposals"][0]["finding"]));
+    assert_eq!(
+        declared(&ts, "Finding"),
+        keys(&json["proposals"][0]["finding"])
+    );
 }

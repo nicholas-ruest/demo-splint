@@ -29,3 +29,26 @@ pub fn render(receipt: &Receipt<'_>) -> Result<(String, String), String> {
     let digest = sha256_hex(json.as_bytes());
     Ok((json, digest))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn states_what_was_removed_and_not_checked_with_a_digest_of_itself() {
+        let r = Receipt {
+            schema: "demo-splint/receipt@1",
+            source_sha256: "aa",
+            repaired_sha256: "bb",
+            journey_origin: "authored",
+            steps: &[],
+            changed_files: vec!["index.html".into()],
+            removed_dependencies: vec!["index.html|x.js".into()],
+            method: "static",
+            not_checked: NOT_CHECKED,
+        };
+        let (json, digest) = render(&r).unwrap();
+        assert!(json.contains("index.html|x.js") && json.contains("run time"));
+        assert_eq!(digest, sha256_hex(json.as_bytes()));
+    }
+}

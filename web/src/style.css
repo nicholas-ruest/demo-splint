@@ -21,10 +21,10 @@ a { color: inherit; }
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: 8px; top: 8px; background: var(--card); padding: 8px; z-index: 2; }
 header { display: flex; align-items: center; gap: 18px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--card); }
-#bundle { color: var(--muted); flex: 1; min-width: 0; }
+#bundle { color: var(--muted); flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .tools { display: flex; gap: 8px; flex-wrap: wrap; }
 #notice { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 8px 20px; background: #fff4d6; border-bottom: 1px solid #e2cd91; }
-#notice span { flex: 1; min-width: 220px; }
+#notice span { flex: 1; min-width: 0; flex-basis: 220px; overflow-wrap: anywhere; }
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; }
 .stage { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 14px 20px 12px; gap: 10px; }
 .stage-bar, .transport { display: flex; align-items: center; gap: 10px; }

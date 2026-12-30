@@ -1062,6 +1062,9 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "splint-candidates",
+ "splint-diagnose",
+ "splint-graph",
+ "splint-types",
  "thiserror",
 ]
 
@@ -1151,6 +1154,7 @@ dependencies = [
  "splint-candidates",
  "splint-css",
  "splint-decisions",
+ "splint-diagnose",
  "splint-graph",
  "splint-html",
  "splint-js",

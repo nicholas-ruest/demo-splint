@@ -48,3 +48,25 @@ impl Session {
         self.0.restore(json).map_err(js)
     }
 }
+
+// Rejections construct `JsError`, which only exists in a browser; they are covered by web/e2e.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn facade_serializes_the_workflow_without_adding_rules() {
+        let zip = Session::sample_zip().ok().unwrap();
+        let mut s = Session::new(&zip).ok().unwrap();
+        assert!(s.view().ok().unwrap().contains("\"questions\""));
+        assert!(!s.undo());
+        assert!(s
+            .preview(0, true)
+            .ok()
+            .unwrap()
+            .contains("Content-Security-Policy"));
+        assert_eq!(s.export_zip().ok().unwrap(), s.export_zip().ok().unwrap());
+        let saved = s.save().ok().unwrap();
+        assert!(s.restore(&saved).is_ok());
+    }
+}

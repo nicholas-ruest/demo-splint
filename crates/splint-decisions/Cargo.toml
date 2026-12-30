@@ -13,3 +13,8 @@ workspace = true
 splint-candidates = { path = "../splint-candidates", version = "0.1.0" }
 serde.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+splint-types = { path = "../splint-types" }
+splint-graph = { path = "../splint-graph" }
+splint-diagnose = { path = "../splint-diagnose" }

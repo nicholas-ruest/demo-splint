@@ -42,7 +42,9 @@ function notice(message: string, action?: { label: string; run: () => void }) {
 
 function persist() {
   try {
-    localStorage.setItem(key(), session!.save());
+    // With every choice undone there is nothing to offer to restore.
+    if (Object.keys(read().decided).length === 0) localStorage.removeItem(key());
+    else localStorage.setItem(key(), session!.save());
   } catch {
     notice('This browser is not saving your choices. Export before closing the tab.');
   }
@@ -213,6 +215,8 @@ function replayButton() {
     stop();
     render();
     play();
+    // The button that had focus is rebuilt by render; hand focus to the transport.
+    el('play').focus({ preventScroll: true });
     document.querySelector('.stage')!.scrollIntoView({ block: 'start' });
   };
   return b;

@@ -74,3 +74,46 @@ impl Ledger {
         &self.events
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use splint_candidates::{propose, Proposal};
+    use splint_types::{Bundle, BundlePath};
+
+    fn proposals() -> Vec<Proposal> {
+        let mut bundle = Bundle::default();
+        bundle.files.insert(
+            BundlePath::new("index.html").unwrap(),
+            b"<img src=gone.png>".to_vec(),
+        );
+        let graph = splint_graph::build(&bundle);
+        splint_diagnose::diagnose(&bundle, &graph)
+            .iter()
+            .map(|f| propose(&bundle, f))
+            .collect()
+    }
+
+    #[test]
+    fn records_only_offered_repairs_and_undo_restores_the_previous_choice() {
+        let p = proposals();
+        let id = p[0].finding.id.clone();
+        let mut l = Ledger::default();
+        assert_eq!(
+            l.decide(&p, "missing", Fix::Keep),
+            Err(DecisionError::UnknownFinding("missing".into()))
+        );
+        assert_eq!(
+            l.decide(&p, &id, Fix::Point { target: "x".into() }),
+            Err(DecisionError::NotOffered(id.clone()))
+        );
+        assert!(l.events().is_empty());
+        l.decide(&p, &id, Fix::Keep).unwrap();
+        l.decide(&p, &id, Fix::Remove).unwrap();
+        assert_eq!(l.choices()[&id], Fix::Remove);
+        assert_eq!(l.undo(), Some(id.clone()));
+        assert_eq!(l.choices()[&id], Fix::Keep);
+        l.undo();
+        assert!(l.choices().is_empty() && l.undo().is_none());
+    }
+}
