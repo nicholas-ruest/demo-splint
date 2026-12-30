@@ -45,10 +45,27 @@
     </section>
     <aside id="repair" tabindex="-1" aria-label="Repairs">
       <div id="ask"></div>
+      <section id="secrets" aria-labelledby="secrets-title" hidden>
+        <h3 id="secrets-title"></h3>
+        <ul></ul>
+        <div class="row" role="group" aria-label="What to do with these values"><button id="mask" type="button">Mask them in the copy</button><button id="ship" type="button">Ship them as they are</button></div>
+      </section>
       <div id="done"></div>
+      <details id="recover">
+        <summary>Recover server data from a recording</summary>
+        <p class="aside">Demo still works on your machine? In the browser's developer tools, save the network log as HAR and add it. It is read here and not kept; secrets are blanked from anything built in.</p>
+        <div class="row"><label class="button">Add recording (.har)<input id="har" type="file" accept=".har,.json,application/json"></label><button id="har-sample" type="button">Try the sample recording</button></div>
+        <p id="recover-status" class="aside" role="status"></p>
+      </details>
+      <details id="verify">
+        <summary>Check a copy against its receipt</summary>
+        <p class="aside">On the other laptop, or with a ZIP sent back to you: choose the ZIP and its receipt together. The receipt is not signed, so compare the seal code with the one from your own export.</p>
+        <div class="row"><label class="button">Choose ZIP and receipt<input id="check" type="file" multiple accept=".zip,.json,application/zip,application/json"></label></div>
+        <div id="check-result" role="status"></div>
+      </details>
       <footer>
         <div class="row"><button id="undo" type="button" disabled>Undo last choice</button><button id="receipt" type="button" disabled>Download receipt</button></div>
-        <p>Your files stay in this browser. The preview cannot reach the network. It checks that files load, not that the product behaves. <a href="https://github.com/nicholas-ruest/demo-splint-dream-machine-20261229">Source and limits</a> · MIT</p>
+        <p>Your files stay in this browser. The preview cannot reach the network. It checks that files load, not that the product behaves. <a href="https://github.com/nicholas-ruest/demo-splint">Source and limits</a> · MIT</p>
       </footer>
     </aside>
   </main>

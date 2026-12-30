@@ -187,7 +187,7 @@ test('export and receipt download', async ({ page }) => {
   const receipt = await waiting;
   expect(receipt.suggestedFilename()).toBe('demo-splint-receipt.json');
   const json = JSON.parse(readFileSync(await receipt.path(), 'utf8'));
-  expect(json.schema).toBe('demo-splint/receipt@1');
+  expect(json.schema).toBe('demo-splint/receipt@2');
   expect(json.steps).toHaveLength(4);
   expect(json.steps.every((s: { truth: string }) => s.truth === 'Works')).toBe(true);
   expect(json.changed_files.length).toBeGreaterThan(0);

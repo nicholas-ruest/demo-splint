@@ -1,7 +1,9 @@
 import './style.css';
 import init, { Session } from './wasm/splint_wasm';
 import { choice, label, problem } from './copy';
-import type { Fix, Step, View } from './types';
+import { inventory, judge, redactAnswers, type Answer } from './ruvnet';
+import { sampleRecording } from './sample-recording';
+import type { Check, Fix, Step, View } from './types';
 
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''): HTMLElementTagNameMap[K] => {
@@ -12,6 +14,7 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''
 };
 const frame = el<HTMLIFrameElement>('preview');
 const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_RECORDING = 12 * 1024 * 1024;
 
 let session: Session | undefined;
 let view: View;
@@ -20,9 +23,16 @@ let step = 0;
 let repaired = true;
 let timer: number | undefined;
 let resumable: string | null = null;
+let isSample = false;
+/** The receipt of this tab's last export, so a copy can be checked without choosing it again. */
+let lastReceipt: string | null = null;
 
 const key = () => `demo-splint:v1:${view.source_sha256}`;
-const read = (): View => JSON.parse(session!.view()) as View;
+/** Every view of a copy has been through the secret judge; export is refused otherwise. */
+function read(of: Session = session!): View {
+  of.judge_secrets(judge(of.secret_candidates()));
+  return JSON.parse(of.view()) as View;
+}
 
 function notice(message: string, action?: { label: string; run: () => void }) {
   const box = el('notice');
@@ -55,7 +65,7 @@ function open(bytes: Uint8Array, label: string) {
   let next: Session | undefined;
   try {
     next = new Session(bytes);
-    JSON.parse(next.view());
+    read(next);
   } catch (error) {
     next?.free();
     notice(`Could not open ${label}: ${(error as Error).message}.${session ? ` ${name} is still loaded.` : ''}`);
@@ -66,6 +76,10 @@ function open(bytes: Uint8Array, label: string) {
   session = next;
   name = label;
   repaired = true;
+  isSample = false;
+  lastReceipt = null;
+  el('recover-status').textContent = '';
+  el('check-result').replaceChildren();
   el('notice').hidden = true;
   view = read();
   step = Math.max(0, view.after.findIndex((s) => s.truth !== 'Works'));
@@ -84,7 +98,7 @@ function open(bytes: Uint8Array, label: string) {
           el('notice').hidden = true;
           refresh();
         } catch (error) {
-          notice(`Those choices could not be restored: ${(error as Error).message}.`);
+          notice(`Those choices could not be restored: ${(error as Error).message}. Choices that used a recording need the same recording added first.`);
         }
       },
     });
@@ -282,11 +296,74 @@ function panel() {
   const yours = applied.filter((a) => a.mine).map((a) => a.row);
   const automatic = applied.filter((a) => !a.mine).map((a) => a.row);
   const extra: HTMLElement[] = [];
+  const swaps = recordedChoices();
+  if (swaps.length) extra.push(make('h3', 'From your recording'), ...swaps);
   if (yours.length) extra.push(group('Your choices', yours, true));
   if (automatic.length) extra.push(group('Fixed automatically', automatic, false));
   if (view.skippable) extra.push(make('p', `${view.skippable} unresolved ${view.skippable === 1 ? 'reference cannot' : 'references cannot'} change whether any step loads, so you are not asked about ${view.skippable === 1 ? 'it' : 'them'}.`, 'aside'));
   for (const issue of view.issues) extra.push(make('p', `Not checked: ${issue.file}: ${issue.message}`, 'aside'));
   done.replaceChildren(...extra);
+}
+
+function secrets() {
+  const box = el('secrets');
+  const { hits, mask } = view.secrets;
+  box.hidden = hits.length === 0;
+  if (box.hidden) return;
+  box.querySelector('h3')!.textContent = `${hits.length} ${hits.length === 1 ? 'value looks' : 'values look'} like a secret`;
+  box.querySelector('ul')!.replaceChildren(
+    ...hits.slice(0, 20).map((h) => make('li', `${h.file}, line ${h.line}: ${h.preview}${h.embedded ? ' (inside built-in data)' : ''}`)),
+    ...(hits.length > 20 ? [make('li', `and ${hits.length - 20} more`)] : []),
+  );
+  el('mask').setAttribute('aria-pressed', String(mask === true));
+  el('ship').setAttribute('aria-pressed', String(mask === false));
+}
+
+/** site-harness catalogues the recording, metaharness blanks secrets, Rust decides what is offered. */
+function recover(bytes: Uint8Array, source: string) {
+  const status = el('recover-status');
+  try {
+    const capture = session!.open_recording(bytes);
+    const answers = JSON.parse(session!.recorded_answers(inventory(capture))) as Answer[];
+    const offered = session!.attach_answers(JSON.stringify(redactAnswers(answers)));
+    status.textContent = offered
+      ? `${source}: ${offered} ${offered === 1 ? 'request can' : 'requests can'} now use the recorded answer. Choose it above, or under the step it affects.`
+      : `${source}: no successful JSON answer in it matches a request this demo still needs.`;
+    refresh();
+  } catch (error) {
+    status.textContent = `Could not use ${source}: ${(error as Error).message}. Nothing changed.`;
+  }
+}
+
+/** Recorded answers for requests that are not currently being asked about are offered as swaps. */
+function recordedChoices(): HTMLElement[] {
+  return view.proposals.flatMap((p) => {
+    const fix = p.options.find((o) => o.action === 'recorded');
+    if (!fix || view.decided[p.finding.id]?.action === 'recorded' || view.questions.includes(p.finding.id)) return [];
+    const b = make('button', '', 'option');
+    b.type = 'button';
+    const { label, detail } = choice(fix);
+    b.append(make('strong', label), make('span', `${p.finding.file}: ${detail}`));
+    b.onclick = () => decide(p.finding.id, fix);
+    return [b];
+  });
+}
+
+function checkCopy(receipt: string, zip: Uint8Array) {
+  const out = el('check-result');
+  try {
+    const r = JSON.parse(Session.check_copy(receipt, zip)) as Check;
+    const intact = !r.changed.length && !r.missing.length && !r.added.length;
+    const rows = [['Changed', r.changed], ['Missing', r.missing], ['Added', r.added]] as const;
+    out.replaceChildren(
+      make('p', intact ? `All ${r.matching} files match seal ${r.code}.` : `This copy does not match seal ${r.code}.`, 'problem'),
+      ...rows.filter(([, files]) => files.length).map(([what, files]) => make('p', `${what}: ${files.join(', ')}`)),
+    );
+    out.dataset.intact = String(intact);
+  } catch (error) {
+    out.replaceChildren(make('p', `Could not check: ${(error as Error).message}.`));
+    delete out.dataset.intact;
+  }
 }
 
 function render() {
@@ -297,6 +374,7 @@ function render() {
   el<HTMLButtonElement>('undo').disabled = Object.keys(view.decided).length === 0;
   el('as-received').setAttribute('aria-pressed', String(!repaired));
   el('repaired').setAttribute('aria-pressed', String(repaired));
+  secrets();
   reel();
   show(step);
 }
@@ -331,7 +409,11 @@ function download(data: BlobPart, type: string, file: string) {
 
 async function main() {
   await init();
-  const loadSample = () => open(Session.sample_zip(), 'Harbourline sample');
+  const loadSample = () => {
+    open(Session.sample_zip(), 'Harbourline sample');
+    isSample = true;
+    el('har-sample').hidden = false;
+  };
   el('sample').onclick = loadSample;
   el<HTMLInputElement>('file').onchange = async (event) => {
     const input = event.target as HTMLInputElement;
@@ -340,7 +422,34 @@ async function main() {
     if (!file) return;
     if (file.size > MAX_BYTES) return notice(`${file.name} is over the 8 MB limit. ${name} is still loaded.`);
     open(new Uint8Array(await file.arrayBuffer()), file.name);
+    el('har-sample').hidden = !isSample;
   };
+  el<HTMLInputElement>('har').onchange = async (event) => {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (file.size > MAX_RECORDING) return void (el('recover-status').textContent = `${file.name} is over the 12 MB limit.`);
+    recover(new Uint8Array(await file.arrayBuffer()), file.name);
+  };
+  el('har-sample').onclick = () => recover(sampleRecording(), 'Sample recording');
+  el<HTMLInputElement>('check').onchange = async (event) => {
+    const input = event.target as HTMLInputElement;
+    const files = [...(input.files ?? [])];
+    input.value = '';
+    const zip = files.find((f) => f.name.toLowerCase().endsWith('.zip'));
+    const chosen = files.find((f) => f.name.toLowerCase().endsWith('.json'));
+    const receipt = chosen ? await chosen.text() : lastReceipt;
+    if (!zip || !receipt || zip.size > MAX_BYTES) return void el('check-result').replaceChildren(make('p', 'Choose a ZIP under 8 MB and its receipt.'));
+    checkCopy(receipt, new Uint8Array(await zip.arrayBuffer()));
+  };
+  for (const [id, mask] of [['mask', true], ['ship', false]] as const) {
+    el(id).onclick = () => {
+      session!.mask_secrets(mask);
+      el('notice').hidden = true;
+      refresh();
+    };
+  }
   el('as-received').onclick = () => {
     stop();
     repaired = false;
@@ -366,8 +475,22 @@ async function main() {
       refresh();
     }
   };
-  el('export').onclick = () => download(session!.export_zip() as Uint8Array<ArrayBuffer>, 'application/zip', 'demo-repaired.zip');
-  el('receipt').onclick = () => download(session!.receipt(), 'application/json', 'demo-splint-receipt.json');
+  const guarded = (produce: () => void) => () => {
+    try {
+      produce();
+    } catch (error) {
+      notice(`Not exported: ${(error as Error).message}.`);
+      if (!el('secrets').hidden) el('mask').focus();
+    }
+  };
+  el('export').onclick = guarded(() => {
+    const bytes = session!.export_zip() as Uint8Array<ArrayBuffer>;
+    lastReceipt = session!.receipt();
+    const { seal } = JSON.parse(lastReceipt) as { seal: { root: string } };
+    download(bytes, 'application/zip', 'demo-repaired.zip');
+    notice(`Exported. Seal code ${seal.root.slice(0, 12)}. Download the receipt to check copies later.`);
+  });
+  el('receipt').onclick = guarded(() => download((lastReceipt = session!.receipt()), 'application/json', 'demo-splint-receipt.json'));
   loadSample();
 }
 

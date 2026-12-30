@@ -102,3 +102,11 @@ body { overflow-wrap: anywhere; }
 #reel button { grid-template-columns: minmax(0, 1fr); }
 button { overflow-wrap: normal; }
 .option { overflow-wrap: anywhere; }
+#secrets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; border: 1px solid var(--ask); border-left-width: 5px; border-radius: 6px; padding: 10px 12px; }
+#secrets ul { margin: 0; padding-left: 18px; font-size: 12.5px; }
+#secrets button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+#recover > *:not(summary), #verify > *:not(summary) { margin-top: 8px; }
+#recover .button, #verify .button { display: inline-flex; align-items: center; }
+#check-result[data-intact="true"] { color: var(--ok); }
+#check-result[data-intact="false"] { color: var(--bad); }
+aside > * { flex-shrink: 0; }

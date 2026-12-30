@@ -1,0 +1,24 @@
+{
+  "repository": "https://github.com/ruvnet/site-harness",
+  "revision": "80a4bef8c9a5e5ee84d488714194c85042cebe78",
+  "license": "MIT",
+  "note": "Only the offline endpoint inventory is used. No capture, browser, replay or MCP code is included.",
+  "files": {
+    "src/network.ts": {
+      "upstream": "src/network.ts (verbatim)",
+      "sha256": "7e168b88daed7537ebe5de8f7c3993ffbee28df07adb85c218770d1ebc85ff58"
+    },
+    "src/policy.ts": {
+      "upstream": "src/policy.ts (redact only)",
+      "sha256": "e7c925c2ef2c9fb8ffc94e881321e6c6b01f3a9eb137fbee88575e6b63253aa7"
+    },
+    "vendor/api-anything/src/types.ts": {
+      "upstream": "vendor/api-anything/src/types.ts (verbatim)",
+      "sha256": "a4d74bd761a8edb8b07e1f0ca57f9b97b6ceb66693e7d4ece914dfdc26d78d01"
+    },
+    "vendor/api-anything/src/heal.ts": {
+      "upstream": "type stub written here",
+      "sha256": "81d1a42d94806ed1fd1b0b4d51e00048015223f18244d23f122be0bef90397e8"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/ruvnet/metaharness",
+  "revision": "206c837c1470a5b3d46a430e4a99e6bb0a5510c3",
+  "license": "MIT",
+  "note": "Value-aware secret redaction.",
+  "files": {
+    "redact.ts": {
+      "upstream": "packages/create-agent-harness/src/redact.ts (verbatim)",
+      "sha256": "66bb4c03ebca971c7ed9c486936227b3e6daad0870ab749a40e7e8149e4b2384"
+    }
+  }
+}

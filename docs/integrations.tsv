@@ -1,4 +1,7 @@
-# group	project	crate	eligible	reason
-enterprise	cloudflare/lol-html	lol_html	no	exact project shipped 2026-12-10 (wherebuilt); 30-success cooldown
-supporting	servo/rust-cssparser	cssparser	no	foundation-scale project, not an enterprise selection
-supporting	swc-project/swc	swc_ecma_parser	no	independent project
+# group	project	pin	eligible	used_in	symbol	reason
+ruvnet	ruvnet/site-harness	vendor:web/vendor/site-harness	yes	web/src/ruvnet.ts	inventoryCapture	not in the last 10 successes; endpoint inventory of the recording
+ruvnet	ruvnet/metaharness	vendor:web/vendor/metaharness	yes	web/src/ruvnet.ts	looksLikeSecretValue	last success 2026-12-13, ten successes ago; secret judge and redactor
+ruvnet	ruvnet/RuCelium	crate:rucelium-notary@0.1.0	yes	crates/splint-seal/src/lib.rs	verify_inclusion	never used by a success; Merkle seal of the export
+enterprise	cloudflare/lol-html	crate:lol_html	no	crates/splint-html/src/lib.rs	lol_html	exact project shipped 2026-12-10 (wherebuilt); 30-success cooldown
+supporting	servo/rust-cssparser	crate:cssparser	no	crates/splint-css/src/lib.rs	cssparser	foundation-scale project, not an enterprise selection
+supporting	swc-project/swc	crate:swc_ecma_parser	no	crates/splint-js/src/lib.rs	swc_ecma_parser	independent project

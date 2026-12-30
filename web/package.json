@@ -24,5 +24,8 @@
     "typescript-eslint": "^8.79.0",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "graphql": "16.11.0"
   }
 }

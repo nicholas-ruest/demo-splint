@@ -67,6 +67,13 @@ fn open() -> Workspace {
     Workspace::import(&zip_of(KIOSK)).unwrap()
 }
 
+/// Export as the browser does: after the secret judge has answered. These bundles hold none.
+fn exported(w: &mut Workspace) -> (Vec<u8>, String) {
+    w.judge_secrets(vec![false; w.secret_candidates().len()])
+        .unwrap();
+    w.export().unwrap()
+}
+
 fn all_work(v: &View) -> bool {
     v.after.iter().all(|s| s.truth == Truth::Works)
 }
@@ -121,7 +128,7 @@ fn repaired_export_reimports_clean() {
     let mut w = open();
     assert_eq!(repair(&mut w), 2);
     assert!(all_work(&w.view().unwrap()));
-    let (zip, receipt) = w.export().unwrap();
+    let (zip, receipt) = exported(&mut w);
     let list = unzip(&zip, "lib/list.js");
     // A path would still fail from a folder, so the data itself is built in.
     assert!(
@@ -243,7 +250,7 @@ fn rejected_commands_preserve_accepted_state() {
     let id = w.view().unwrap().questions[0].clone();
     w.decide(&id, Fix::Keep).unwrap();
     let saved = w.save().unwrap();
-    let export = w.export().unwrap();
+    let export = exported(&mut w);
     assert!(w
         .decide(
             &id,
@@ -273,7 +280,7 @@ fn rejected_commands_preserve_accepted_state() {
         assert!(w.restore(bad).is_err(), "accepted {:.80}", bad);
         assert_eq!(w.save().unwrap(), saved);
     }
-    assert!(w.export().unwrap() == export);
+    assert!(exported(&mut w) == export);
 }
 
 #[test]
@@ -302,7 +309,7 @@ fn save_restore_round_trips_including_undo() {
     fresh.restore(&saved).unwrap();
     assert_eq!(fresh.view().unwrap().decided, w.view().unwrap().decided);
     assert_eq!(fresh.view().unwrap().questions.len(), 1);
-    assert!(fresh.export().unwrap() == w.export().unwrap());
+    assert!(exported(&mut fresh) == exported(&mut w));
     assert!(fresh.undo());
     assert!(fresh.view().unwrap().decided.is_empty());
     assert!(!fresh.undo());
@@ -320,7 +327,7 @@ fn output_is_deterministic_regardless_of_entry_order() {
     );
     repair(&mut a);
     repair(&mut b);
-    assert!(a.export().unwrap() == b.export().unwrap());
+    assert!(exported(&mut a) == exported(&mut b));
 }
 
 #[test]
@@ -333,7 +340,7 @@ fn removing_and_keeping_are_reported_honestly() {
     assert!(v.questions.is_empty());
     assert!(!all_work(&v));
     assert!(v.removed.contains(&ids[0]));
-    let (zip, receipt) = w.export().unwrap();
+    let (zip, receipt) = exported(&mut w);
     assert!(receipt.contains("\"Broken\""));
     let again = Workspace::import(&zip).unwrap().view().unwrap();
     assert!(again.before.iter().any(|s| s.truth != Truth::Works));
