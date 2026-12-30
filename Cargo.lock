@@ -1160,6 +1160,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "splint-css",
+ "splint-diagnose",
  "splint-graph",
  "splint-html",
  "splint-js",

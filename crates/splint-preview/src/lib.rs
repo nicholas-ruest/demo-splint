@@ -1,5 +1,6 @@
 //! Seal one page into a single document that cannot reach the network.
 use base64::{engine::general_purpose::STANDARD, Engine};
+use splint_diagnose::classify;
 use splint_graph::{Edge, Graph};
 use splint_path::Target;
 use splint_types::{Bundle, BundlePath, RefKind};
@@ -22,6 +23,8 @@ fn mime(path: &BundlePath) -> &'static str {
         "woff2" => "font/woff2",
         "mp4" => "video/mp4",
         "webm" => "video/webm",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
         _ => "application/octet-stream",
     }
 }
@@ -41,7 +44,9 @@ fn inlined(bundle: &Bundle, graph: &Graph, edges: Option<&Vec<Edge>>, depth: u8)
     edges
         .into_iter()
         .flatten()
-        .filter(|e| e.reference.kind != RefKind::Navigation)
+        // Only references that really load offline are inlined, so an unrepaired page
+        // previews as broken as it is.
+        .filter(|e| e.reference.kind != RefKind::Navigation && classify(bundle, e).is_none())
         .filter_map(|e| match &e.target {
             Target::Local { path, .. } => Some((e.reference.raw.clone(), Some(data_url(bundle, graph, path, depth)?))),
             _ => None,
@@ -53,6 +58,12 @@ fn inlined(bundle: &Bundle, graph: &Graph, edges: Option<&Vec<Edge>>, depth: u8)
 pub fn seal(bundle: &Bundle, graph: &Graph, page: &BundlePath) -> Result<String, String> {
     let html = bundle.text(page).ok_or("page is not available")?;
     let mut changes = inlined(bundle, graph, graph.edges.get(page), 0);
+    // Links are inert: the filmstrip drives the journey.
+    for e in graph.edges.get(page).into_iter().flatten() {
+        if e.reference.kind == RefKind::Navigation {
+            changes.insert(e.reference.raw.clone(), None);
+        }
+    }
     // Fetches made by included scripts resolve against this page.
     let mut script_changes = BTreeMap::new();
     for file in graph.closure(page) {

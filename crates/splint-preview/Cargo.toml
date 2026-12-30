@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 splint-types = { path = "../splint-types", version = "0.1.0" }
+splint-diagnose = { path = "../splint-diagnose", version = "0.1.0" }
 splint-graph = { path = "../splint-graph", version = "0.1.0" }
 splint-path = { path = "../splint-path", version = "0.1.0" }
 splint-html = { path = "../splint-html", version = "0.1.0" }

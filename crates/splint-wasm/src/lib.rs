@@ -29,8 +29,8 @@ impl Session {
     pub fn undo(&mut self) -> bool {
         self.0.undo()
     }
-    pub fn preview(&self, step: usize) -> Result<String, JsError> {
-        self.0.preview(step).map_err(js)
+    pub fn preview(&self, step: usize, repaired: bool) -> Result<String, JsError> {
+        self.0.preview(step, repaired).map_err(js)
     }
     pub fn export_zip(&self) -> Result<Vec<u8>, JsError> {
         Ok(self.0.export().map_err(js)?.0)

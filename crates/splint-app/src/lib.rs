@@ -116,10 +116,13 @@ impl Workspace {
         self.ledger.undo().is_some()
     }
 
-    pub fn preview(&self, step: usize) -> Result<String, String> {
-        let r = self.repaired()?;
+    pub fn preview(&self, step: usize, repaired: bool) -> Result<String, String> {
         let s = self.journey.steps.get(step).ok_or("no such step")?;
         let page = BundlePath::new(&s.page).map_err(|e| e.to_string())?;
+        if !repaired {
+            return splint_preview::seal(&self.source, &self.graph, &page);
+        }
+        let r = self.repaired()?;
         splint_preview::seal(&r.bundle, &r.graph, &page)
     }
 
