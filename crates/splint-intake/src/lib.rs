@@ -47,7 +47,7 @@ pub fn read_zip(bytes: &[u8], limits: Limits) -> Result<Bundle, IntakeError> {
     let mut total = 0u64;
     for i in 0..zip.len() {
         let file = zip.by_index(i).map_err(|_| IntakeError::NotZip)?;
-        let name = file.name().to_owned();
+        let name = file.name().map_err(|_| IntakeError::NotZip)?.into_owned();
         if file.is_dir() || name.starts_with("__MACOSX/") || name.ends_with(".DS_Store") {
             continue;
         }
