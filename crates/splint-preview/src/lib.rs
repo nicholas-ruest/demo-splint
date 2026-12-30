@@ -83,9 +83,15 @@ impl Sealer<'_> {
         depth: u8,
     ) -> Result<BTreeMap<String, Option<String>>, String> {
         let graph = self.graph;
-        let mut out = BTreeMap::new();
+        let mut out: BTreeMap<String, Option<String>> = BTreeMap::new();
         for e in graph.edges.get(file).into_iter().flatten() {
-            if e.reference.kind == RefKind::Navigation || out.contains_key(&e.reference.raw) {
+            if e.reference.kind == RefKind::Navigation {
+                continue;
+            }
+            // Every further use writes the inlined bytes again, so it is charged again.
+            if let Some(Some(done)) = out.get(&e.reference.raw) {
+                let bytes = done.len();
+                self.charge(bytes)?;
                 continue;
             }
             let loaded = match (&e.target, classify(self.bundle, e)) {

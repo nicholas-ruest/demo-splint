@@ -24,8 +24,9 @@ test('the exported sample works when opened from a folder', async ({ page }) => 
   page.on('pageerror', (e) => failures.push(e.message));
   const open = (file: string) => page.goto(pathToFileURL(join(dir, 'site', file)).href);
   await open('pages/berths.html');
-  await expect(page.locator('#berths li')).toHaveCount(3);
+  await expect(page.locator('#berths li')).toHaveCount(5);
   await expect(page.locator('#berths')).toContainText('Maren');
+  await expect(page.locator('#plan svg')).toContainText('Maren');
   await open('pages/forecast.html');
   await expect(page.locator('#window')).toContainText('08:15');
   await open('pages/handover.html');
