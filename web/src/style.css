@@ -95,3 +95,10 @@ aside footer { margin-top: auto; display: grid; gap: 10px; color: var(--muted); 
 @media (prefers-reduced-motion: no-preference) {
   .screen { transition: border-color .2s; }
 }
+/* Uploaded file names are untrusted text of any length: they wrap and never widen a column. */
+body { overflow-wrap: anywhere; }
+#ask, #done, .options, .option, #done details, #done ul, #done li { grid-template-columns: minmax(0, 1fr); }
+.stage > *, aside > *, .stage-bar h2, #fault p, #verdict, #ask > *, .option > * { min-width: 0; }
+#reel button { grid-template-columns: minmax(0, 1fr); }
+button { overflow-wrap: normal; }
+.option { overflow-wrap: anywhere; }
