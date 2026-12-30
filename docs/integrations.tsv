@@ -1,0 +1,4 @@
+# group	project	crate	eligible	reason
+enterprise	cloudflare/lol-html	lol_html	no	exact project shipped 2026-12-10 (wherebuilt); 30-success cooldown
+supporting	servo/rust-cssparser	cssparser	no	foundation-scale project, not an enterprise selection
+supporting	swc-project/swc	swc_ecma_parser	no	independent project

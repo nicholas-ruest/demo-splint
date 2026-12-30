@@ -15,7 +15,7 @@ Runs entirely in your browser · MIT
 A browser trace of the whole journey is in [docs/evidence](docs/evidence/primary-journey-trace.zip) (open it with `npx playwright show-trace`).
 
 ## Who it is for
-A solutions engineer or consultant who has a static demo (HTML, CSS, JavaScript, assets) and has to show it offline tomorrow. The export is meant to be opened straight from a folder. Typical faults: a stylesheet whose name differs in capitals, Windows backslashes, `/root` paths, a script from a CDN, data fetched from a server that only runs on the author's machine, or any `fetch` of a local file (browsers block it from a folder, so the data is built into the script).
+A solutions engineer or consultant who has a static demo (HTML, CSS, JavaScript, assets) and has to show it offline tomorrow. The export is meant to be opened straight from a folder. Typical faults: a stylesheet whose name differs in capitals, Windows backslashes, `/root` paths, a script from a CDN, data fetched from a server that only runs on the author's machine, any `fetch` of a local file (browsers block it from a folder, so the data is built into the script), or a default bundler build whose `type="module"` and `crossorigin` tags leave the page blank.
 
 ## What you do
 1. Open the ZIP (the fictional *Harbourline* sample is loaded on first visit).
@@ -29,9 +29,11 @@ Add a `demo-journey.json` to fix the order of steps; otherwise links are followe
 ```
 
 ## Enterprise integrations
+**None of these currently counts toward the run contract** ([record](docs/integrations.tsv)).
+
 | Project | Maintainer · licence | Release · revision | Runtime role · where | Tested | Lost without it | Counts? |
 |---|---|---|---|---|---|---|
-| [lol_html](https://github.com/cloudflare/lol-html) | Cloudflare · BSD-3-Clause | 2.9.0 · `92b690d4` | HTML scan and rewrite · `crates/splint-html` | alternatives, removal; parse errors surface as scan issues | No HTML repair or preview | Yes |
+| [lol_html](https://github.com/cloudflare/lol-html) | Cloudflare · BSD-3-Clause | 2.9.0 · `92b690d4` | HTML scan and rewrite · `crates/splint-html` | alternatives, removal; parse errors surface as scan issues | No HTML repair or preview | No: shipped 2026-12-10, inside the 30-success cooldown |
 | [cssparser](https://github.com/servo/rust-cssparser) | Servo project (began at Mozilla) · MPL-2.0 | 0.35.0 · `3dd4f636` | CSS references · `crates/splint-css` | ignores comments and strings | No CSS repair | No: foundation project |
 | [SWC parser](https://github.com/swc-project/swc) | SWC project · Apache-2.0 | 48.1.1 · `a46137c6` | JavaScript references · `crates/splint-js` | accepts calls, reports parse errors | No script repair | No: independent project |
 
@@ -59,7 +61,7 @@ flowchart LR
   decisions --> session
   app --- wasm --- UI[TypeScript view]
 ```
-All rules are Rust (21 crates, [inventory and graph](docs/architecture.md)). TypeScript renders the serialized view and sends commands. Decisions are recorded in [27 ADRs](docs/adr); boundaries in [docs/contexts.md](docs/contexts.md).
+All rules are Rust (21 crates, [inventory and graph](docs/architecture.md)). TypeScript renders the serialized view and sends commands. Decisions are recorded in [29 ADRs](docs/adr); boundaries in [docs/contexts.md](docs/contexts.md).
 
 ## The method, and what was measured
 A repair question is asked only if two answers to it could change whether some step loads. This adapts the *necessary cell* definition from [Farsight](https://arxiv.org/abs/2612.38503) (v1, 2026-12-23) to an AND-of-OR formula over page resources. It is **not** an implementation of Farsight's database engine, and pruning an AND-OR formula is not new in itself.
@@ -85,11 +87,11 @@ cd ..
 Nothing is uploaded. Only your repair choices are kept, in this browser's local storage. ZIPs are limited to 8 MB, 800 files and 24 MB unpacked. Previews run without same-origin access under a `default-src 'none'` policy, and the app's own `frame-src 'none'` stops a previewed page navigating out; both are tested with a local listener. The exported ZIP runs your demo's scripts unrestricted, as before. The receipt is not signed.
 
 ## Limits
-Checks that files load, not that the product behaves. Not seen: URLs built at run time, `new URL()`, `import.meta`, other attributes that scripts read, click interactions, server APIs. ES modules and workers cannot run from a folder and are not repaired; you can only remove or keep them, so bundled single-page apps that rely on them need a local server. A script that does not parse is reported as unchecked. A removed dependency may remove a feature.
+Checks that files load, not that the product behaves. Not seen: URLs built at run time, `new URL()`, `import.meta`, other attributes that scripts read, click interactions, server APIs. A module script that imports and exports nothing (the usual single-chunk build) is converted to a classic script. Module graphs (code splitting, dynamic `import()`), inline modules that import, `import.meta`, top-level `await` and workers are not repaired; demos that rely on them need a local server. A script that does not parse is reported as unchecked. A removed dependency may remove a feature.
 
 ## Not met
 - Ruvnet integrations: 0 of 3.
-- Enterprise integrations: 1 of 3 by a strict reading.
+- Enterprise integrations: 0 of 3 eligible. `lol_html` is used but is inside the exact-project cooldown.
 - Independent review found false "works" verdicts, a navigation escape, wrong-text rewrites and hostile-input hangs. Those were fixed; it also judged that a green verdict is only a preflight, which is the honest reading.
 - Full domain-driven bounded contexts: 6 of 10.
 - The frontier method does not beat the strongest baseline (straightforward local pruning).
