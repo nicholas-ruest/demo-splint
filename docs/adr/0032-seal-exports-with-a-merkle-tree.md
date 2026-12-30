@@ -16,6 +16,7 @@ over path and bytes, the root in the receipt with an inclusion proof per file. C
 changed, missing and added files and refuses a receipt whose file list is incomplete.
 
 ## Consequences
+A plain list of digests would give much the same guarantee; the tree adds one short root to compare. OS metadata entries (`__MACOSX`, `.DS_Store`) in a copy are ignored.
 This is integrity against the receipt, not authenticity: a person who rewrites both can make them
 agree, so the short seal code must be compared with the presenter's own. Its ed25519 signer is not
 used.

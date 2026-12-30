@@ -316,6 +316,20 @@ function panel() {
   done.replaceChildren(...extra);
 }
 
+/** Recorded answers for requests that are not currently being asked about are offered as swaps. */
+function recordedChoices(): HTMLElement[] {
+  return view.proposals.flatMap((p) => {
+    const fix = p.options.find((o) => o.action === 'recorded');
+    if (!fix || view.decided[p.finding.id]?.action === 'recorded' || view.questions.includes(p.finding.id)) return [];
+    const b = make('button', '', 'option');
+    b.type = 'button';
+    const { label, detail } = choice(fix);
+    b.append(make('strong', label), make('span', `${p.finding.file}: ${detail}`));
+    b.onclick = () => decide(p.finding.id, fix);
+    return [b];
+  });
+}
+
 function render() {
   const broken = view.before.filter((s) => s.truth !== 'Works').length;
   el('bundle').textContent = `${name} · ${view.files} files · ${broken ? `${broken} of ${view.before.length} steps failed as received` : `all ${view.before.length} steps loaded as received`} · path ${view.journey_origin === 'authored' ? 'from demo-journey.json' : 'followed from links'}`;
