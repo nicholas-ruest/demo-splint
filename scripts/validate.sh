@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The one engineering validation command. CI runs exactly this.
+# The fixed validation command. Without flags it ends with the release gate and fails while
+# any delivery requirement is unmet. CI passes --engineering-only and runs the gate as its own job.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo fmt --all --check
@@ -17,3 +18,5 @@ npm audit --omit=dev
 npm run wasm
 npm run build
 npx playwright test
+cd ..
+if [ "${1:-}" != "--engineering-only" ]; then ./scripts/publication-gate.sh; fi

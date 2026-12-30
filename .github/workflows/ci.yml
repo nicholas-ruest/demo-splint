@@ -28,8 +28,11 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: cd web && npm ci && npx playwright install --with-deps chromium
-      - run: ./scripts/validate.sh
-      - run: echo "$GITHUB_SHA" > web/dist/build.txt
+      - run: ./scripts/validate.sh --engineering-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-${{ github.sha }}
+          path: web/dist
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -38,18 +41,34 @@ jobs:
             web/playwright-report
             web/test-results
           if-no-files-found: ignore
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: web/dist
-  deploy:
+  release-gate:
+    # Fails while any delivery requirement is unmet. Deployment depends on it.
     needs: validate
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/publication-gate.sh
+  deploy:
+    needs: [validate, release-gate]
+    runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-${{ github.sha }}
+          path: dist
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
       - id: deployment
         uses: actions/deploy-pages@v4
+      - name: Journey against the deployed commit
+        env:
+          URL: ${{ steps.deployment.outputs.page_url }}
+        run: test "$(curl -fsSL "${URL}build.txt")" = "$GITHUB_SHA"
